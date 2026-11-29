@@ -6,6 +6,7 @@ RUN apt-get update \
     && apt-get install -y --no-install-recommends python3 make g++ \
     && rm -rf /var/lib/apt/lists/*
 COPY package.json package-lock.json ./
+COPY bin ./bin
 RUN npm ci
 COPY . .
 RUN npm run build
@@ -16,7 +17,7 @@ WORKDIR /install
 RUN apt-get update \
     && apt-get install -y --no-install-recommends python3 make g++ \
     && rm -rf /var/lib/apt/lists/*
-COPY --from=build /tmp/pkg/pi-web-ui-*.tgz /tmp/app.tgz
+COPY --from=build /tmp/pkg/keel-agent-*.tgz /tmp/app.tgz
 RUN npm install -g /tmp/app.tgz && rm -f /tmp/app.tgz
 
 FROM node:22-bookworm-slim
