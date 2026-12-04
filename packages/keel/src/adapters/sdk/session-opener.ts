@@ -17,6 +17,7 @@ import { isRemoteWorkspaceUri } from "../../remote-workspace.js";
 import type { TurnCapableSession } from "../../contracts/session.js";
 import type { PromptRenderBinding } from "../../contracts/prompt-render.js";
 import { createPromptRenderExtension } from "./prompt-render.js";
+import { installToolOverrides, type OverrideSessionLike, type ToolOverrideSpec } from "../../tool-overrides.js";
 
 export interface OpenSessionOptions {
 	cwd: string;
@@ -39,6 +40,11 @@ export interface OpenSessionOptions {
 	 * 类型故意收成 `unknown`：app 层不许依赖 SDK，形状在这里收回 `ToolDefinition`。
 	 */
 	customTools?: readonly unknown[];
+	/**
+	 * 同名扩展覆盖规格（`guardedBuiltinOverrideSpecs` 产出）：`installToolOverrides` 在会话建好后统一落进——
+	 * 扩展提供了同名工具就以其定义为基底（执行仍走引擎审批/守卫链），没有才回退受闸内置。缺省 = 不覆盖。
+	 */
+	toolOverrides?: readonly ToolOverrideSpec[];
 	/**
 	 * 扩展要绑的 UI 上下文（宿主给的不透明值：`UiBridgePort.uiContextFor()` 的结果）。
 	 * `undefined` = 不绑扩展：`session_start` 由 SDK 在 `bindExtensions` 里发，不绑就不发（今天的行为）。
@@ -219,6 +225,16 @@ export async function openTurnSession(opts: OpenSessionOptions): Promise<OpenedS
 			await session.bindExtensions({ mode: "rpc", uiContext: opts.uiContext as ExtensionUIContext });
 		} catch (error) {
 			throw new OpenSessionError("create-session", cwd, sessionFile, error);
+		}
+	}
+	// 同名扩展覆盖（issue: pi-better-edit 等）：在扩展资源已装载、第一轮之前，把受闸内置落进
+	// 会话（有同名扩展就以其定义为基底、执行仍走引擎守卫链，没有才用受闸 fallback）。放在
+	// `bindExtensions` 之后，确保扩展注册表已就位；失败不阻断会话（`installToolOverrides` 自带降级）。
+	if (opts.toolOverrides && opts.toolOverrides.length > 0) {
+		try {
+			installToolOverrides(session as unknown as OverrideSessionLike, opts.toolOverrides);
+		} catch (error) {
+			console.warn("[keel] tool overrides install failed:", error);
 		}
 	}
 	const guarded = guardSession(session);

@@ -186,8 +186,11 @@ export function evaluateSandboxJail(
 		case "read":
 		case "write":
 		case "edit":
+			// 同名扩展（如 pi-better-edit）把文件参叫 `file`：与审批闸 `extractTargetPath` 的三键
+			// （`path` / `file_path` / `file`）对齐，否则扩展的 edit 在沙盒里会因「取不到目标路径」被拒。
 			if (p.path !== undefined) paths.push(p.path);
 			if (p.file_path !== undefined) paths.push(p.file_path);
+			if (p.file !== undefined) paths.push(p.file);
 			break;
 		case "grep":
 		case "find":

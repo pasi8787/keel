@@ -2,6 +2,7 @@ import type { Conversation } from "../kernel/conversation/index.js";
 import { openTurnSession, type OpenedSession } from "../adapters/sdk/index.js";
 import type { PromptRenderHost } from "../contracts/prompt-render.js";
 import { resolveWorkspaceSessionDir } from "../remote-workspace.js";
+import type { ToolOverrideSpec } from "../tool-overrides.js";
 
 export interface SessionRegistryOptions {
 	agentDir: string;
@@ -11,6 +12,8 @@ export interface SessionRegistryOptions {
 	toolsFor?(conversation: Conversation): readonly string[] | undefined;
 	/** 开会话时注册哪些自定义工具；由 app 层按对话装配。 */
 	customToolsFor?(conversation: Conversation): readonly unknown[] | undefined;
+	/** 同名扩展覆盖规格（`guardedBuiltinOverrideSpecs` 产出）：有同名扩展时以其定义为基底、执行仍走引擎守卫链。 */
+	toolOverridesFor?(conversation: Conversation): readonly ToolOverrideSpec[] | undefined;
 	/** Bot 私聊转录的存放目录（单源在宿主侧：`<agentDir>/bot-sessions/<botId>`）。 */
 	botSessionDir?(botId: string): string | undefined;
 	/** 会话打开时绑定 Bot 身份与转录锚点（停用/降级/孤儿拦截/重绑锚点）。 */
@@ -122,6 +125,7 @@ export class SessionRegistry {
 			...(conv.ephemeral ? { ephemeral: true } : {}),
 			tools: this.options.toolsFor?.(conv),
 			customTools: this.options.customToolsFor?.(conv),
+			toolOverrides: this.options.toolOverridesFor?.(conv),
 			...(this.options.uiContextOf ? { uiContext: this.options.uiContextOf(conv) } : {}),
 			// 模板子代理（`kind: "subagent"`）的提示词完全由 loader 的模板槽位决定，组合模板不接进去
 			// （老实现 `pi-webui-persona` 钩子里的 `if (apply) return undefined` 同一语义）。

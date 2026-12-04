@@ -15,6 +15,8 @@ import type { ApprovalRule } from "../../approval-rules.js";
 import type { ServerLang } from "../../i18n.js";
 import type { RemoteSdkOperationsFactory } from "../../contracts/remote-ops.js";
 import type { BackgroundPort, BashAbortRegistry } from "../../contracts/background.js";
+import type { ToolOverrideSpec } from "../../tool-overrides.js";
+import type { GuardedToolName } from "../../plugin-tool-guard.js";
 
 const BASH_TOOL_PARAMETERS = Type.Object({
 	command: Type.String(),
@@ -248,3 +250,38 @@ export function createGuardedBuiltinTools(
 }
 
 export const GUARDED_BUILTIN_NAMES = ["bash", "write", "edit"] as const;
+
+/**
+ * 把受闸内置工具改成「可被同名扩展覆盖」的 override 规格：
+ * - `fallback` = 引擎自带的受闸实现（`createGuardedBuiltinTools` 原样）——没有同名扩展时用它，
+ *   行为与改动前完全一致；
+ * - `composeWith` = 扩展提供了同名工具时，以**扩展的定义**（参数 schema / 描述给模型看）为基底，
+ *   把执行路由回同一个审批闸 + 插件守卫链（`withToolGuard`）——扩展的「怎么写」赢了，
+ *   引擎的「怎么拦」没丢。
+ *
+ * 只覆盖受闸的三个内置（`bash`/`write`/`edit`）；其余扩展工具本来就只活在扩展注册表里，
+ * 不会撞名。`installToolOverrides`（`tool-overrides.ts`）负责把这里产出的规格落进会话。
+ *
+ * 已知取舍：扩展若覆盖 `bash`，`composeWith` 只套审批/守卫、不套引擎的 `background`/`waitMs`/中止句柄
+ * （当前没有已知扩展覆盖 bash，edit 才是主场景）。`composeWith` 里的 `common` 与 `fallback` 共用同一套选项，
+ * 保证「有没有扩展」两条路的审批口径一致。
+ */
+export function guardedBuiltinOverrideSpecs(options: GuardedToolOptions): ToolOverrideSpec[] {
+	const byName = new Map(createGuardedBuiltinTools(options).map((tool) => [tool.name, tool]));
+	const guard = options.guard ? makeLateToolGuard(options.guard) : undefined;
+	const common = {
+		guard,
+		conversationId: options.conversationId,
+		getLang: options.getLang,
+		cwd: options.cwd,
+		getRoots: options.getRoots,
+		getRules: options.getRules,
+		isApprovalEnabled: options.isApprovalEnabled,
+		askApproval: options.askApproval,
+	};
+	return GUARDED_BUILTIN_NAMES.map((name) => ({
+		name,
+		fallback: () => byName.get(name) as ToolDefinition,
+		composeWith: (base) => withToolGuard(base as ToolDefinition, { ...common, toolName: name as GuardedToolName }),
+	}));
+}
