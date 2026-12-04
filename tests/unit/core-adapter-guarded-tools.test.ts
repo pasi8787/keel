@@ -4,7 +4,16 @@ import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ToolDefinition } from "@earendil-works/pi-coding-agent";
 import type { ToolGuardHook } from "../../packages/keel/src/tool-guards.js";
-import { createGuardedBuiltinTools, GUARDED_BUILTIN_NAMES } from "../../packages/keel/src/adapters/tools/guarded.js";
+import {
+	createGuardedBuiltinTools,
+	guardedBuiltinOverrideSpecs,
+	GUARDED_BUILTIN_NAMES,
+} from "../../packages/keel/src/adapters/tools/guarded.js";
+import {
+	installToolOverrides,
+	type AnyToolDefinition,
+	type OverrideSessionLike,
+} from "../../packages/keel/src/tool-overrides.js";
 
 type Executable = ToolDefinition & { execute: (...args: unknown[]) => Promise<unknown> };
 
@@ -190,5 +199,116 @@ describe("adapters/tools · 插件 pre/post 守卫真的跑（引擎钩子 svc.t
 		const file = join(root, "plain.txt");
 		await toolNamed(tools, "write").execute("call-5", { path: file, content: "ok" }, undefined, undefined, {} as never);
 		expect(readFileSync(file, "utf8")).toBe("ok");
+	});
+});
+
+describe("adapters/tools · 受闸内置的可覆盖规格（issue：同名扩展如 pi-better-edit）", () => {
+	/** 造一个带扩展注册表的假会话（形状 = `OverrideSessionLike`，够 `installToolOverrides` 用）。 */
+	function overrideSession(
+		extensionTools: Array<{ definition: AnyToolDefinition }> = [],
+		customTools: AnyToolDefinition[] = [],
+	): OverrideSessionLike {
+		const session: OverrideSessionLike = {
+			extensionRunner: { getAllRegisteredTools: () => extensionTools },
+			_customTools: [...customTools],
+			_refreshToolRegistry() {},
+		};
+		return session;
+	}
+
+	/** 一个扩展自注册的工具：schema / 描述 / execute 都由扩展定义（这里是 stub）。 */
+	function extTool(
+		name: string,
+		description: string,
+		properties: Record<string, unknown>,
+		execute: (...args: unknown[]) => Promise<unknown>,
+	): AnyToolDefinition {
+		return {
+			name,
+			label: name,
+			description,
+			parameters: { type: "object", properties },
+			execute,
+		} as unknown as AnyToolDefinition;
+	}
+
+	const approve = () => vi.fn(async () => ({ decision: "approve" as const }));
+
+	it("产出 bash/write/edit 三个可覆盖规格，各带 fallback 与 composeWith", () => {
+		const specs = guardedBuiltinOverrideSpecs({ cwd: root, getLang: () => "zh", askApproval: approve() });
+		expect(specs.map((s) => s.name)).toEqual(["bash", "write", "edit"]);
+		for (const spec of specs) {
+			expect(typeof spec.fallback).toBe("function");
+			expect(typeof spec.composeWith).toBe("function");
+		}
+		// fallback 造出来的就是受闸内置本体（名字一致），没有同名扩展时行为不变。
+		expect(specs.map((s) => s.fallback().name)).toEqual(["bash", "write", "edit"]);
+	});
+
+	it("扩展提供同名 edit → 合成件沿用扩展 schema，执行仍走审批/守卫链", async () => {
+		const guard = recordingGuard();
+		const extEdit = extTool(
+			"edit",
+			"EXT-EDIT-DESC",
+			{ file: { type: "string" }, anchor_from: { type: "string" }, anchor_to: { type: "string" } },
+			async (_id, params) => {
+				const file = (params as { file?: string }).file ?? "";
+				return { content: [{ type: "text", text: `ext-edit:${file}` }] };
+			},
+		);
+		const specs = guardedBuiltinOverrideSpecs({
+			cwd: root,
+			getLang: () => "zh",
+			askApproval: approve(),
+			guard: () => guard,
+		});
+		const session = overrideSession([{ definition: extEdit }]);
+		installToolOverrides(session, specs);
+
+		const edit = (session._customTools ?? []).find((t) => t.name === "edit");
+		if (!edit) throw new Error("没有合成出 edit 工具");
+		// 扩展的定义（描述 / 参数 schema）赢了：不是 SDK 内置 edit 的那套。
+		expect(edit.description).toBe("EXT-EDIT-DESC");
+		expect((edit.parameters as { properties?: Record<string, unknown> }).properties).toHaveProperty("anchor_from");
+		// 执行仍套在守卫链里：pre/post 各一次，扩展实现照跑。
+		const target = join(root, "a.txt");
+		const result = (await (edit.execute as (...a: unknown[]) => Promise<{ content?: { text?: string }[] }>)(
+			"call-e1",
+			{ file: target },
+			undefined,
+			undefined,
+			{} as never,
+		)) as { content?: { text?: string }[] };
+		expect(guard.preCalls).toHaveLength(1);
+		expect(guard.postCalls).toHaveLength(1);
+		expect(result.content?.[0]?.text).toBe(`ext-edit:${target}`);
+	});
+
+	it("没有同名扩展 → 回退受闸内置，行为与直接注入一致（真写盘 + 守卫链）", async () => {
+		const guard = recordingGuard();
+		const specs = guardedBuiltinOverrideSpecs({
+			cwd: root,
+			getLang: () => "zh",
+			askApproval: approve(),
+			guard: () => guard,
+		});
+		const session = overrideSession([]); // 无扩展
+		installToolOverrides(session, specs);
+		expect((session._customTools ?? []).map((t) => t.name)).toEqual(["bash", "write", "edit"]);
+		// 回退的 write 就是受闸内置：真写盘、守卫链照跑。
+		const write = (session._customTools ?? []).find((t) => t.name === "write");
+		if (!write) throw new Error("没有回退出 write 工具");
+		const file = join(root, "reg.txt");
+		await (write.execute as (...a: unknown[]) => Promise<unknown>)(
+			"call-e2",
+			{ path: file, content: "hello" },
+			undefined,
+			undefined,
+			{} as never,
+		);
+		expect(existsSync(file)).toBe(true);
+		expect(readFileSync(file, "utf8")).toBe("hello");
+		expect(guard.preCalls).toHaveLength(1);
+		expect(guard.postCalls).toHaveLength(1);
 	});
 });

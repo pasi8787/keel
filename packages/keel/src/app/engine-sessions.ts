@@ -10,7 +10,7 @@ import {
 import { createProjectMemory } from "../domains/models/index.js";
 import { withChatModeGates } from "../adapters/sdk/chat-mode.js";
 import { createAskQuestionTool } from "../adapters/tools/ask-question.js";
-import { createGuardedBuiltinTools } from "../adapters/tools/guarded.js";
+import { guardedBuiltinOverrideSpecs, type GuardedToolOptions } from "../adapters/tools/guarded.js";
 import { makeBgTaskTool } from "../adapters/tools/bg-task.js";
 import { makePatchTool } from "../adapters/tools/patch.js";
 import { makeBrowserPageTool } from "../browser-page-tool.js";
@@ -24,7 +24,6 @@ import { subscribePluginSessionEvents } from "./plugin-engine-hooks.js";
 import { applyQueueUpdateEvent, applySessionCompactionEvent } from "./session-compaction.js";
 import { createToolGating } from "./tool-gating.js";
 import { SessionRegistry } from "./session-registry.js";
-import { resolveWorkspaceSessionDir } from "../remote-workspace.js";
 import type { OpenedSession } from "../adapters/sdk/session-opener.js";
 import type { Conversation } from "../kernel/conversation/index.js";
 import type { BotChatPort, BotChatSessionEntry } from "../contracts/bots.js";
@@ -151,6 +150,23 @@ export function createEngineSessionRegistry(deps: EngineSessionDeps): SessionReg
 		deps.stateStore.getSettingsSnapshot(deps.clientId).toolApprovalEnabled !== false;
 
 	const getApprovalRules = () => deps.getFaces().settingsFrame?.approvalRules?.();
+
+	/**
+	 * 受闸内置工具的选项（`customToolsFor` 与 `toolOverridesFor` 共用）：同一份选项既造出「直接注入」的
+	 * 受闸工具，也造出「可被同名扩展覆盖」的 override 规格——两条路的审批 / 守卫口径因此完全一致。
+	 */
+	const guardedToolOptionsFor = (conv: Conversation): GuardedToolOptions => ({
+		cwd: deps.cwd,
+		...(deps.remoteOpsOf ? { remoteOpsOf: deps.remoteOpsOf } : {}),
+		getLang: () => deps.langOf(deps.clientId),
+		getRules: getApprovalRules,
+		isApprovalEnabled,
+		conversationId: () => conv.id,
+		bashKills: deps.bashKills,
+		background: () => deps.getFaces().background,
+		guard: deps.toolGuard,
+		askApproval: askApprovalFor(conv),
+	});
 
 	const resumeAgentPreset = (conv: Conversation, opened: OpenedSession): void => {
 		const preset = deps.presets.agentPresetOf(conv.id);
@@ -343,18 +359,9 @@ export function createEngineSessionRegistry(deps: EngineSessionDeps): SessionReg
 								return [];
 							}
 						})(),
-						...createGuardedBuiltinTools({
-							cwd: resolveWorkspaceSessionDir(deps.stateStore.dataDir, conv.meta.cwd),
-							...(deps.remoteOpsOf ? { remoteOpsOf: deps.remoteOpsOf } : {}),
-							getLang: () => deps.langOf(deps.clientId),
-							getRules: getApprovalRules,
-							isApprovalEnabled,
-							conversationId: () => conv.id,
-							bashKills: deps.bashKills,
-							background: () => deps.getFaces().background,
-							guard: deps.toolGuard,
-							askApproval: askApprovalFor(conv),
-						}),
+						// 受闸内置（`bash` / `write` / `edit`）不再从这里直接注入：改由 `toolOverridesFor`（`installToolOverrides`）
+						// 在会话建好后统一落进——有同名扩展（如 pi-better-edit）时以扩展定义为基底，没有才回退受闸内置。
+						// 单源在 `guardedBuiltinOverrideSpecs`，审批/守卫口径与直接注入一致（见 `guardedToolOptionsFor`）。
 						makeBgTaskTool({ background: () => deps.getFaces().background }),
 						/**
 						 * `patch` 是宿主工具（SDK 没内置它）：不注册就永远不能在活跃集里出现，
@@ -404,6 +411,12 @@ export function createEngineSessionRegistry(deps: EngineSessionDeps): SessionReg
 				// Bot 执行专属工具（`device_collab`）：老实现 `...(botExecution ? [makeDeviceCollabTool()] : [])`。
 				...(botFaceOf(conv)?.tools() ?? []),
 			],
+			/**
+			 * 同名扩展覆盖（issue: pi-better-edit 等）：把 `customToolsFor` 里的那几件受闸内置换成「可覆盖」规格——
+			 * 扩展提供了同名工具就以其定义为基底、执行仍走引擎审批/守卫链；没有就回退受闸内置。
+			 * 规格与工具共用 `guardedToolOptionsFor(conv)`，审批口径与直接注入完全一致。
+			 */
+			toolOverridesFor: (conv) => guardedBuiltinOverrideSpecs(guardedToolOptionsFor(conv)),
 			/** 模式开关拨完之后的重放（老实现 `setPlanMode` / `setDelegateMode` → `applyToolGating`）。 */
 			/**
 			 * 门控重放：模式开关（setPlanMode / setDelegateMode）与设置变更（宿主 applyToolGating）共用同一份。
