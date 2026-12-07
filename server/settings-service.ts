@@ -2,6 +2,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { normalizeNativeCliInheritModel, type NativeCliInheritModel } from "./engine-catalog.js";
 import { basename, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import type { PromptSnapshotTarget } from "./core-settings-adapter.js";
 import type { AgentSession } from "@earendil-works/pi-coding-agent";
 import { mergeQuickAskSettings, normalizeQuickAskSettings, type QuickAskSettings } from "./quick-ask-settings.js";
 import { normalizeComposerCompleteSettings } from "./composer-complete-settings.js";
@@ -140,7 +141,10 @@ export interface SettingsHost {
 	applyCodemodeOverrides?: () => void;
 	applySessionOverrides?: () => void;
 	applyToolGating: () => void;
-	promptSnapshot: () => { full: string; texts: Record<string, string>; toolsSchema: string };
+	promptSnapshot: (
+		session?: unknown,
+		target?: PromptSnapshotTarget,
+	) => { full: string; texts: Record<string, string>; toolsSchema: string };
 	getMarkerState?: () => MarkerStateForSettings;
 	getApprovalPolicy?: () => UiApprovalPolicyState;
 	onGoalModeDisabled?: () => void;

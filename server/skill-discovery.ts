@@ -306,7 +306,8 @@ export function discoverDiskSkills(opts: DiscoverSkillsOptions): DiscoveredSkill
 				const full = join(candidate.path, entry.name);
 				const st = statFollow(entry, full);
 				if (st.isDir) {
-					const skillMd = join(candidate.path, entry.name, "SKILL.md");
+					const dirPath = full;
+					const skillMd = join(dirPath, "SKILL.md");
 					if (existsSync(skillMd)) {
 						try {
 							const text = decodeText(readFileSync(skillMd));
@@ -315,7 +316,7 @@ export function discoverDiskSkills(opts: DiscoverSkillsOptions): DiscoveredSkill
 								name: parsed.name,
 								description: parsed.description,
 								filePath: skillMd,
-								dirPath: join(candidate.path, entry.name),
+								dirPath: dirPath,
 								source: candidate.source,
 								scope: candidate.scope,
 								depth: candidate.depth,
@@ -329,11 +330,11 @@ export function discoverDiskSkills(opts: DiscoverSkillsOptions): DiscoveredSkill
 						} catch {}
 					} else {
 						try {
-							const subEntries = readdirSync(join(candidate.path, entry.name), { withFileTypes: true });
+							const subEntries = readdirSync(dirPath, { withFileTypes: true });
 							for (const sub of subEntries) {
-								if (!statFollow(sub, join(candidate.path, entry.name, sub.name)).isDir || sub.name.startsWith("."))
+								if (!statFollow(sub, join(dirPath, sub.name)).isDir || sub.name.startsWith("."))
 									continue;
-								const nestedMd = join(candidate.path, entry.name, sub.name, "SKILL.md");
+								const nestedMd = join(dirPath, sub.name, "SKILL.md");
 								if (existsSync(nestedMd)) {
 									try {
 										const text = decodeText(readFileSync(nestedMd));
@@ -342,7 +343,7 @@ export function discoverDiskSkills(opts: DiscoverSkillsOptions): DiscoveredSkill
 											name: parsed.name,
 											description: parsed.description,
 											filePath: nestedMd,
-											dirPath: join(candidate.path, entry.name, sub.name),
+											dirPath: join(dirPath, sub.name),
 											source: candidate.source,
 											scope: candidate.scope,
 											depth: candidate.depth,

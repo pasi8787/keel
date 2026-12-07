@@ -1,3 +1,4 @@
+import { realpathSync } from "node:fs";
 import { join } from "node:path";
 import type { SettingsFramePort } from "../packages/keel/src/contracts/settings.js";
 import type {
@@ -47,6 +48,7 @@ import { renderMainCompose } from "./prompt-assembler.js";
 import { formatCompactSignature } from "./tool-signature.js";
 import { readPromptBase } from "./prompt-base-store.js";
 import { fillSkillContents } from "./skill-content-filler.js";
+import { discoverDiskSkills, type DiscoveredSkill } from "./skill-discovery.js";
 import { formatCwdForPrompt } from "./remote-ssh-service.js";
 import { isRemoteWorkspaceUri, restoreWorkspaceUriFromSessionDir } from "../packages/keel/src/remote-workspace.js";
 import { getPkgRoot } from "./pkg-info.js";
@@ -68,6 +70,47 @@ type HostSession = ReturnType<SettingsHost["getSession"]>;
 
 /** 插件面未接（或客户端已退）：MCP 清单给空表，不让设置帧停在那里。 */
 const EMPTY_MCP: McpServerInventory = { servers: [], globalPath: "", projectPath: "" };
+
+/**
+ * 磁盘技能扫描缓存（P2-2）：`computePromptSnapshot` 每次设置推送、每个 agent 轮都会跑，
+ * 而 `discoverDiskSkills` 是同步全盘扫描（readdir + readFileSync 每个 SKILL.md）。
+ * 按 (realCwd, agentDir) 键加粗粒度 TTL 缓存；磁盘在这窗口内变了最坏也就是过期后才看见。
+ */
+const DISK_SKILL_SCAN_TTL_MS = 30_000;
+/** 键容量上限：(cwd, agentDir) 组合理论上很多（多项目 / 沙盒），超限逐出最旧键，防止无界增长。 */
+const DISK_SKILL_SCAN_CACHE_MAX_KEYS = 64;
+const diskSkillScanCache = new Map<string, { at: number; skills: DiscoveredSkill[] }>();
+
+function cachedDiscoverDiskSkills(opts: { cwd: string; agentDir?: string }): DiscoveredSkill[] {
+	// 远程工作区 URI（ssh://...）不是本地路径：扫本地盘无意义，直接短路（也不污染缓存键）。
+	if (isRemoteWorkspaceUri(opts.cwd)) return [];
+	// realpath 规范化：符号链接别名（如 macOS 的 /tmp 与 /private/tmp）与真实目录共享同一缓存键，
+	// 扫描 cwd 也传真实路径，技能 filePath/dirPath 稳定落在真实路径；路径不存在时保留原串。
+	const cwd = canonicalPath(opts.cwd);
+	const agentDir = opts.agentDir ? canonicalPath(opts.agentDir) : undefined;
+	const key = `${cwd}\u0000${agentDir ?? ""}`;
+	const now = Date.now();
+	const hit = diskSkillScanCache.get(key);
+	if (hit && now - hit.at < DISK_SKILL_SCAN_TTL_MS) return hit.skills;
+	const skills = discoverDiskSkills({ cwd, agentDir });
+	diskSkillScanCache.set(key, { at: now, skills });
+	// Map 的迭代序 = 插入序（重插已有键不改变位置）：超限时从头部逐出，最旧的先走。
+	while (diskSkillScanCache.size > DISK_SKILL_SCAN_CACHE_MAX_KEYS) {
+		const oldest = diskSkillScanCache.keys().next().value;
+		if (oldest === undefined) break;
+		diskSkillScanCache.delete(oldest);
+	}
+	return skills;
+}
+
+/** 存在则 realpath（跟随符号链接到真实路径），解析失败（不存在/权限）保留原串。 */
+function canonicalPath(p: string): string {
+	try {
+		return realpathSync(p);
+	} catch {
+		return p;
+	}
+}
 
 /**
  * 宿主侧组合适配器：构造宿主设置叶子 `SettingsService`（设置帧 / 预设 / 审批规则 / 模板），
@@ -169,20 +212,25 @@ export function createCoreSettingsService(options: CoreSettingsAdapterOptions): 
 	const service = new SettingsService(host, templates, approvalRules);
 	return { service, host, approvalRules, stateStore: options.stateStore, clientId: options.clientId };
 }
+/**
+ * promptSnapshot 的每轮 target：只在「这一轮的 cwd / 白名单与构造时不同」时传。
+ * `host.promptSnapshot(session?, target?)` 透传到这里。
+ */
+export interface PromptSnapshotTarget {
+	/** 这一轮的 cwd（`before_agent_start` 的 `ctx.cwd`）；缺省 = 适配器构造时那份。 */
+	cwd?: string;
+	/** 内核算好的目录口径（常驻基线 + 按需目录）；缺省 = 按设置现算（设置帧预览走这条）。 */
+	tools?: LazyCatalogInput;
+	/** Bot 禁用全局系统提示词时，只保留工具 / 技能 / 工作目录等必要环境段。 */
+	skipGlobalPrompt?: boolean;
+	/** Bot 技能白名单：存在时仅保留白名单内的技能。 */
+	allowedSkills?: readonly string[];
+}
 
 function computePromptSnapshot(
 	options: CoreSettingsAdapterOptions,
 	sessionArg?: unknown,
-	target?: {
-		/** 这一轮的 cwd（`before_agent_start` 的 `ctx.cwd`）；缺省 = 适配器构造时那份。 */
-		cwd?: string;
-		/** 内核算好的目录口径（常驻基线 + 按需目录）；缺省 = 按设置现算（设置帧预览走这条）。 */
-		tools?: LazyCatalogInput;
-		/** Bot 禁用全局系统提示词时，只保留工具 / 技能 / 工作目录等必要环境段。 */
-		skipGlobalPrompt?: boolean;
-		/** Bot 技能白名单：存在时仅保留白名单内的技能。 */
-		allowedSkills?: readonly string[];
-	},
+	target?: PromptSnapshotTarget,
 ): {
 	full: string;
 	texts: Record<string, string>;
@@ -252,17 +300,39 @@ function computePromptSnapshot(
 			}
 		}
 
-		const rawSkillsAll =
-			loader?.getSkills?.()?.skills?.map((s: any) => ({
-				name: s.name,
-				description: s.description ?? "",
-				filePath: s.filePath ?? "",
-			})) ?? [];
-		const allowedSkillSet = target?.allowedSkills ? new Set(target.allowedSkills) : undefined;
-		const rawSkills = allowedSkillSet
-			? rawSkillsAll.filter((s: { name: string }) => allowedSkillSet.has(s.name))
-			: rawSkillsAll;
 		const showSkills = presetShowsSkillCatalog(preset);
+		const rawSkillsAll = showSkills
+			? (() => {
+					const sdkSkills: Array<{ name: string; description: string; filePath: string }> = (
+						loader?.getSkills?.()?.skills ?? []
+					).map((s: any) => ({
+						name: s.name,
+						description: s.description ?? "",
+						filePath: s.filePath ?? "",
+					}));
+					// 提示词口径对齐：SDK 只扫 `.pi/skills` / `<agentDir>/skills`，把 SDK 看不到的
+					// 多智能体目录（`.agents/skills` 等）里的技能补进来；名字按忽略大小写去重、SDK 条目优先，
+					// 再把设置里禁用的技能从并集里拿掉。
+					const sdkNames = new Set(sdkSkills.map((s) => String(s.name).toLowerCase()));
+					let diskSkills: ReturnType<typeof discoverDiskSkills> = [];
+					try {
+						diskSkills = cachedDiscoverDiskSkills({ cwd: realCwd, agentDir: options.agentDir });
+					} catch {
+						diskSkills = [];
+					}
+					const diskExtra = diskSkills
+						.filter((s) => !s.disableModelInvocation && !sdkNames.has(s.name.toLowerCase()))
+						.map((s) => ({ name: s.name, description: s.description, filePath: s.filePath }));
+					const disabled = new Set((settings.disabledSkills ?? []).map((n) => n.toLowerCase()));
+					return [...sdkSkills, ...diskExtra].filter((s) => !disabled.has(s.name.toLowerCase()));
+				})()
+			: [];
+		const allowedSkillSet = target?.allowedSkills
+			? new Set(target.allowedSkills.map((n) => n.toLowerCase()))
+			: undefined;
+		const rawSkills = allowedSkillSet
+			? rawSkillsAll.filter((s: { name: string }) => allowedSkillSet.has(s.name.toLowerCase()))
+			: rawSkillsAll;
 		const effectiveSkills = showSkills
 			? fillSkillContents(rawSkills, settings.skillsFullText, {
 					maxFileBytes: settings.skillsMaxFileBytes,
@@ -532,7 +602,8 @@ export function createCoreSettingsHost(options: CoreSettingsAdapterOptions): Set
 		applyToolGating,
 		onGoalModeDisabled: () => {},
 		onSessionsFilterChanged: () => {},
-		promptSnapshot: () => computePromptSnapshot(options),
+		promptSnapshot: (sessionArg?: unknown, target?: PromptSnapshotTarget) =>
+			computePromptSnapshot(options, sessionArg, target),
 		getMarkerState: options.markers
 			? () => ({
 					disabledMarkers: [...options.markers!.current.disabledMarkers],
