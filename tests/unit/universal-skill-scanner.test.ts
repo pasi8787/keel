@@ -510,3 +510,110 @@ description: >
 		expect(syncRes.synced.length).toBeGreaterThanOrEqual(1);
 	});
 });
+
+describe("discoverDiskSkills symlink handling", () => {
+	let tempRoot: string;
+	let fakeHome: string;
+	let fakeAgentDir: string;
+	let projectCwd: string;
+
+	beforeEach(() => {
+		tempRoot = mkdtempSync(join(tmpdir(), "pi-skills-symlink-test-"));
+		fakeHome = join(tempRoot, "home");
+		fakeAgentDir = join(fakeHome, ".pi", "agent");
+		projectCwd = join(tempRoot, "repo");
+		mkdirSync(fakeAgentDir, { recursive: true });
+		mkdirSync(join(projectCwd, ".agents", "skills"), { recursive: true });
+	});
+
+	afterEach(() => {
+		vi.restoreAllMocks();
+		rmSync(tempRoot, { recursive: true, force: true });
+	});
+
+	function discover() {
+		return discoverDiskSkills({
+			cwd: projectCwd,
+			agentDir: fakeAgentDir,
+			homeDir: fakeHome,
+			includeHome: false,
+			scanAncestors: false,
+			includeNpm: false,
+		});
+	}
+
+	it("发现 .agents/skills 下通过符号链接引入的技能目录", () => {
+		const realDir = join(tempRoot, "outside", "fastapi");
+		mkdirSync(realDir, { recursive: true });
+		writeFileSync(join(realDir, "SKILL.md"), `---\nname: fastapi\ndescription: FastAPI via symlink\n---\nBody`);
+		symlinkSync(realDir, join(projectCwd, ".agents", "skills", "fastapi"), "dir");
+
+		const skill = discover().find((s) => s.name === "fastapi");
+		expect(skill).toBeDefined();
+		expect(skill?.source).toBe("agents");
+		expect(skill?.scope).toBe("project");
+		expect(skill?.description).toBe("FastAPI via symlink");
+	});
+
+	it("发现符号链接的单文件 *.md 技能", () => {
+		const realFile = join(tempRoot, "outside", "linkfile.md");
+		mkdirSync(join(tempRoot, "outside"), { recursive: true });
+		writeFileSync(realFile, `---\nname: linkfile\ndescription: Linked single-file skill\n---\nBody`);
+		symlinkSync(realFile, join(projectCwd, ".agents", "skills", "linkfile.md"));
+
+		const skill = discover().find((s) => s.name === "linkfile");
+		expect(skill).toBeDefined();
+		expect(skill?.source).toBe("agents");
+		expect(skill?.description).toBe("Linked single-file skill");
+	});
+
+	it("静默跳过断链符号链接且不抛异常", () => {
+		symlinkSync(join(tempRoot, "does-not-exist"), join(projectCwd, ".agents", "skills", "broken"), "dir");
+		const realDir = join(projectCwd, ".agents", "skills", "real");
+		mkdirSync(realDir, { recursive: true });
+		writeFileSync(join(realDir, "SKILL.md"), `---\nname: real\ndescription: Real skill\n---\nBody`);
+
+		let discovered: ReturnType<typeof discoverDiskSkills> | undefined;
+		expect(() => {
+			discovered = discover();
+		}).not.toThrow();
+		expect(discovered!.map((s) => s.name)).toEqual(["real"]);
+		expect(discovered!.find((s) => s.name === "broken")).toBeUndefined();
+	});
+
+	it("同一技能的真实目录与符号链接别名只产生一个条目", () => {
+		const realDir = join(projectCwd, ".agents", "skills", "dup-skill");
+		mkdirSync(realDir, { recursive: true });
+		writeFileSync(join(realDir, "SKILL.md"), `---\nname: dup-skill\ndescription: Duplicate skill\n---\nBody`);
+		symlinkSync(realDir, join(projectCwd, ".agents", "skills", "dup-alias"), "dir");
+
+		const dupes = discover().filter((s) => s.name === "dup-skill");
+		expect(dupes).toHaveLength(1);
+		expect(dupes[0]!.source).toBe("agents");
+	});
+
+	it("发现 node_modules/@scope 下通过符号链接引入的 npm 包技能目录", () => {
+		const realPkg = join(tempRoot, "outside", "pkg-real");
+		mkdirSync(join(realPkg, "skills", "scoped-skill"), { recursive: true });
+		writeFileSync(
+			join(realPkg, "skills", "scoped-skill", "SKILL.md"),
+			`---\nname: scoped-skill\ndescription: Scoped pkg via symlink\n---\nBody`,
+		);
+		const scopeDir = join(fakeAgentDir, "npm", "node_modules", "@scope");
+		mkdirSync(scopeDir, { recursive: true });
+		symlinkSync(realPkg, join(scopeDir, "pkg"), "dir");
+
+		const skill = discoverDiskSkills({
+			cwd: projectCwd,
+			agentDir: fakeAgentDir,
+			homeDir: fakeHome,
+			includeHome: false,
+			scanAncestors: false,
+			includeNpm: true,
+		}).find((s) => s.name === "scoped-skill");
+		expect(skill).toBeDefined();
+		expect(skill?.source).toBe("npm");
+		expect(skill?.scope).toBe("package");
+		expect(skill?.description).toBe("Scoped pkg via symlink");
+	});
+});
