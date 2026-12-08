@@ -17,6 +17,7 @@ import { makeBrowserPageTool } from "../browser-page-tool.js";
 import type { PageCallFn } from "../contracts/page.js";
 import { wrapPatchToolWithPermission, type AskApprovalFn, type ToolGuardHook } from "../tool-guards.js";
 import { approvalSuppressionReason } from "../tool-approval.js";
+import { resolveWorkspaceSessionDir } from "../remote-workspace.js";
 import { LOAD_TOOLS_TOOL_NAME } from "../tool-names.js";
 import type { BashKills } from "../domains/background/index.js";
 import { gateConversationPreset } from "./preset-handlers.js";
@@ -156,7 +157,7 @@ export function createEngineSessionRegistry(deps: EngineSessionDeps): SessionReg
 	 * 受闸工具，也造出「可被同名扩展覆盖」的 override 规格——两条路的审批 / 守卫口径因此完全一致。
 	 */
 	const guardedToolOptionsFor = (conv: Conversation): GuardedToolOptions => ({
-		cwd: deps.cwd,
+		cwd: resolveWorkspaceSessionDir(deps.stateStore.dataDir, conv.meta.cwd),
 		...(deps.remoteOpsOf ? { remoteOpsOf: deps.remoteOpsOf } : {}),
 		getLang: () => deps.langOf(deps.clientId),
 		getRules: getApprovalRules,
