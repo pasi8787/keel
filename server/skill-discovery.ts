@@ -1,4 +1,4 @@
-import { existsSync, readdirSync, readFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, statSync, type Dirent } from "node:fs";
 import { homedir } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
 import { decodeText } from "./text-sniff.js";
@@ -214,14 +214,14 @@ export function getMultiAgentSkillCandidateDirs(opts: DiscoverSkillsOptions): Sk
 			try {
 				const entries = readdirSync(npmRoot, { withFileTypes: true });
 				for (const entry of entries) {
-					if (!entry.isDirectory()) continue;
+					if (!statFollow(entry, join(npmRoot, entry.name)).isDir) continue;
 					if (!entry.name.startsWith("@")) {
 						add(join(npmRoot, entry.name, "skills"), "npm", "package", 0);
 					} else {
 						try {
 							const subEntries = readdirSync(join(npmRoot, entry.name), { withFileTypes: true });
 							for (const sub of subEntries) {
-								if (sub.isDirectory()) {
+								if (statFollow(sub, join(npmRoot, entry.name, sub.name)).isDir) {
 									add(join(npmRoot, entry.name, sub.name, "skills"), "npm", "package", 0);
 								}
 							}
@@ -279,6 +279,20 @@ function getSkillPriorityScore(skill: DiscoveredSkill): number {
 	return scopeScore + sourceScore;
 }
 
+/**
+ * 跟随符号链接判定类型：普通条目保持 `Dirent` 的 lstat 语义；符号链接用 `statSync` 跟踪真实目标；
+ * 断链返回 `{ isDir: false, isFile: false }` 跳过（与 SDK 扫描器的行为一致）。
+ */
+function statFollow(entry: Dirent, full: string): { isDir: boolean; isFile: boolean } {
+	if (!entry.isSymbolicLink()) return { isDir: entry.isDirectory(), isFile: entry.isFile() };
+	try {
+		const st = statSync(full);
+		return { isDir: st.isDirectory(), isFile: st.isFile() };
+	} catch {
+		return { isDir: false, isFile: false };
+	}
+}
+
 export function discoverDiskSkills(opts: DiscoverSkillsOptions): DiscoveredSkill[] {
 	const candidateDirs = getMultiAgentSkillCandidateDirs(opts);
 	const skillCandidates = new Map<string, DiscoveredSkill[]>();
@@ -289,9 +303,11 @@ export function discoverDiskSkills(opts: DiscoverSkillsOptions): DiscoveredSkill
 			const entries = readdirSync(candidate.path, { withFileTypes: true });
 			for (const entry of entries) {
 				if (entry.name.startsWith(".")) continue;
-
-				if (entry.isDirectory()) {
-					const skillMd = join(candidate.path, entry.name, "SKILL.md");
+				const full = join(candidate.path, entry.name);
+				const st = statFollow(entry, full);
+				if (st.isDir) {
+					const dirPath = full;
+					const skillMd = join(dirPath, "SKILL.md");
 					if (existsSync(skillMd)) {
 						try {
 							const text = decodeText(readFileSync(skillMd));
@@ -300,7 +316,7 @@ export function discoverDiskSkills(opts: DiscoverSkillsOptions): DiscoveredSkill
 								name: parsed.name,
 								description: parsed.description,
 								filePath: skillMd,
-								dirPath: join(candidate.path, entry.name),
+								dirPath: dirPath,
 								source: candidate.source,
 								scope: candidate.scope,
 								depth: candidate.depth,
@@ -314,10 +330,11 @@ export function discoverDiskSkills(opts: DiscoverSkillsOptions): DiscoveredSkill
 						} catch {}
 					} else {
 						try {
-							const subEntries = readdirSync(join(candidate.path, entry.name), { withFileTypes: true });
+							const subEntries = readdirSync(dirPath, { withFileTypes: true });
 							for (const sub of subEntries) {
-								if (!sub.isDirectory() || sub.name.startsWith(".")) continue;
-								const nestedMd = join(candidate.path, entry.name, sub.name, "SKILL.md");
+								if (!statFollow(sub, join(dirPath, sub.name)).isDir || sub.name.startsWith("."))
+									continue;
+								const nestedMd = join(dirPath, sub.name, "SKILL.md");
 								if (existsSync(nestedMd)) {
 									try {
 										const text = decodeText(readFileSync(nestedMd));
@@ -326,7 +343,7 @@ export function discoverDiskSkills(opts: DiscoverSkillsOptions): DiscoveredSkill
 											name: parsed.name,
 											description: parsed.description,
 											filePath: nestedMd,
-											dirPath: join(candidate.path, entry.name, sub.name),
+											dirPath: join(dirPath, sub.name),
 											source: candidate.source,
 											scope: candidate.scope,
 											depth: candidate.depth,
@@ -342,8 +359,8 @@ export function discoverDiskSkills(opts: DiscoverSkillsOptions): DiscoveredSkill
 							}
 						} catch {}
 					}
-				} else if (entry.isFile() && entry.name.endsWith(".md") && entry.name !== "README.md") {
-					const filePath = join(candidate.path, entry.name);
+				} else if (st.isFile && entry.name.endsWith(".md") && entry.name !== "README.md") {
+					const filePath = full;
 					const base = basename(entry.name, ".md");
 					try {
 						const text = decodeText(readFileSync(filePath));

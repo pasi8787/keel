@@ -17,7 +17,7 @@
     `{{guidelines}}`（行为准则）与 `{{pi_docs}}`（Pi 文档指引）已下线，不再进入默认提示词。
     主会话启用「组合模板」后，以上每一层都是一个 {{token}}：模板里写哪些 token、
     按什么顺序、穿插什么自己的话，决定最终提示词；每层未覆盖时用**自动内容**
-    （工具/上下文/技能等永远由 SDK 用最新数据重新生成）。
+    （工具/上下文等由 SDK 用最新数据重新生成；技能段由宿主合成：SDK 目录 ∪ 磁盘发现（.agents/skills 等多智能体目录，30s TTL 缓存）− disabledSkills）。
 
 ## 二、组合模板与来源 token
 
@@ -75,7 +75,7 @@
         AGENTS.MD > CLAUDE.md > CLAUDE.MD；全局 agentDir 一份 + cwd 逐级向上，
         包装成 <project_context><project_instructions path="…">…</project_instructions></project_context>。
     技能段：可见技能（disableModelInvocation=false）formatSkillsForPrompt 输出；
-        read 工具不可用时省略。pi-web-ui skillsOverride 按禁用集过滤。
+        read 工具不可用时省略。pi-web-ui 宿主合成口径（server/core-settings-adapter.ts computePromptSnapshot）：SDK loader ∪ cachedDiscoverDiskSkills（30s TTL 缓存，discoverDiskSkills 扫 .agents/skills 等多智能体目录），按忽略大小写去重（SDK 条目优先），再减去 settings.disabledSkills；预设 ask/minimal 隐藏技能目录（此时不扫盘）。
     工作目录行：`Current working directory: <正斜杠 cwd>`。
     Pi 包路径（README.md / docs / examples）：随安装位置解析一次
         （require.resolve("@earendil-works/pi-coding-agent/package.json")）。

@@ -12,6 +12,8 @@
  *
  * 因此这里按 OS 解析顺序**逐段跟随链接**，目标不存在时用「最近存在祖先的 realpath + 剩余段」，
  * 任何调用点都不要再自己写 `relative(...).startsWith("..")`。
+ *
+ * 注：skill-discovery 的固定根（`server/skill-discovery.ts`）按定义是可信根，扫描器有意跟随符号链接（与 SDK 扫描器一致），不在本模块管辖范围。
  */
 import { realpathSync } from "node:fs";
 import { dirname, isAbsolute, parse, posix, sep } from "node:path";
