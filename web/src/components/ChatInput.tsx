@@ -100,6 +100,7 @@ interface ChatInputProps {
 	composerLeading?: import("../ui-slots").UiSlotEntry[];
 	composerActions?: import("../ui-slots").UiSlotEntry[];
 	onUiAction?: (item: import("../ui-slots").UiSlotEntry, value?: string) => void;
+	promptTemplateChip?: ReactNode | null;
 	streaming: boolean;
 	messages: UiMessage[];
 	slashCommands: SlashCommandInfo[];
@@ -214,6 +215,7 @@ export const ChatInput = memo(function ChatInput({
 	composerLeading,
 	composerActions,
 	onUiAction,
+	promptTemplateChip,
 	dshPermCurrent,
 	claudePermCurrent,
 	claudePermModes,
@@ -999,7 +1001,6 @@ export const ChatInput = memo(function ChatInput({
 			</button>
 		);
 	};
-
 	const canSteer = Boolean(capabilities.steer !== false);
 	const showGoalToggle = goalModeEnabled && !groupDevices && !goalActive;
 	const goalToggle = showGoalToggle ? (
@@ -1417,6 +1418,7 @@ export const ChatInput = memo(function ChatInput({
 						<>
 							<div className="composer-tools-left">
 								{goalToggle}
+								{promptTemplateChip}
 								{leadingActions.map((it) => withEntryMenu(it, renderPluginAction(it)))}
 								{composerGroups.start.map(renderComposerEntry)}
 							</div>
@@ -1429,6 +1431,7 @@ export const ChatInput = memo(function ChatInput({
 						<>
 							<div className="composer-tools-left">
 								{goalToggle}
+								{promptTemplateChip}
 								{leadingActions.map((it) => withEntryMenu(it, renderPluginAction(it)))}
 								<button
 									type="button"

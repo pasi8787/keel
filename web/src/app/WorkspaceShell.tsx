@@ -38,6 +38,8 @@ import { RemoteDesktopWindow } from "../components/RemoteDesktopWindow";
 import { RightPanel } from "../components/RightPanel";
 import { SideDock } from "../components/SideDock";
 import type { SettingsTab } from "../components/settings/types";
+import { ComposerPromptTemplateChip } from "../features/composer/ComposerPromptTemplateChip";
+import { activePromptTemplateName } from "../prompt-template-active";
 import { ToolApprovalDialog } from "../components/ToolApprovalDialog";
 import { TopBar } from "../components/TopBar";
 import { WorktreeModal } from "../components/WorktreeBanner";
@@ -364,6 +366,8 @@ export function WorkspaceShell({
 	const openEntryMenu = useUiEntryMenu();
 	const terminalDock = useTerminalDock();
 	const terminalSide = isMobile ? "bottom" : terminalDock.side;
+	// 「使用中」模板徽标只认服务端回显设置（设置弹窗里的草稿不算）；非 pi 引擎不显示。
+	const activeTpl = chat.engine === "pi" && chat.settings ? activePromptTemplateName(chat.settings) : null;
 
 	// recap 只认会话身份 + 消息总数；对象保持引用稳定，否则 ChatInput 的 memo 每帧都失效。
 	const recapContext = useMemo(
@@ -1185,6 +1189,17 @@ export function WorkspaceShell({
 													</div>
 												) : (
 													<ChatInput
+														promptTemplateChip={
+															activeTpl ? (
+																<ComposerPromptTemplateChip
+																	name={activeTpl}
+																	onOpen={() => {
+																		setSettingsInitialSection("prompt");
+																		setSettingsOpen(true);
+																	}}
+																/>
+															) : null
+														}
 														composerLeading={uiSlots["composer.leading"]}
 														composerActions={uiSlots["composer.actions"]}
 														onUiAction={onUiAction}

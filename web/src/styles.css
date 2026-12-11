@@ -3894,6 +3894,17 @@
 
 			justify-content: space-evenly;
 		}
+		.composer-tools-left .prompt-tpl-chip {
+			max-width: 160px;
+			min-width: 0;
+			overflow: hidden;
+			text-overflow: ellipsis;
+			white-space: nowrap;
+			font-size: var(--fs-11);
+			color: var(--accent);
+			background: var(--accent-soft);
+			border-color: var(--border);
+		}
 		.composer-tools-right {
 			flex-shrink: 0;
 		}
@@ -3949,6 +3960,14 @@
 				aspect-ratio: unset;
 				max-width: none;
 				flex: 0 0 auto;
+			}
+			/* 模板徽标是带文字的胶囊，不跟着图标按钮被压成方块（同 group-plan-toggle 豁免）。 */
+			.inputbox .composer-tools-left .btn.prompt-tpl-chip {
+				width: auto;
+				min-width: 0;
+				max-width: 160px;
+				aspect-ratio: unset;
+				flex: 0 1 auto;
 			}
 			.composer-tools-left .chip,
 			.composer-tools-center .chip {
