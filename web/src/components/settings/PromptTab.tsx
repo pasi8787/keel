@@ -29,6 +29,7 @@ import {
 import { appSend } from "../../app-globals";
 import { useT } from "../../i18n";
 import { reconcileOverrideDraft, releaseConfirmedDrafts } from "../../settings-sync";
+import { activePromptTemplateName } from "../../prompt-template-active";
 import type { UiSettingsState } from "../../types";
 import { CopyButton } from "../copy-button";
 import { GlobalPromptFiles } from "../GlobalPromptFiles";
@@ -301,19 +302,6 @@ export function PromptTab({
 
 	const promptTemplates = useMemo(() => settings.presets.filter((p) => p.scope === "prompt"), [settings.presets]);
 
-	const templateActive = (p: (typeof settings.presets)[number]) => {
-		if (effectiveTemplate(p.promptTemplate) !== effectiveTemplate(serverSettings.promptTemplate)) return false;
-		const normOv = (m: Record<string, string> | undefined) =>
-			Object.entries(m ?? {})
-				.filter(([, v]) => v.trim())
-				.map(([k, v]) => `${k}=${v.trim()}`)
-				.sort()
-				.join("|");
-		if (normOv(p.promptOverrides) !== normOv(serverSettings.promptOverrides)) return false;
-		const normList = (l: string[] | undefined) => [...(l ?? [])].sort().join("|");
-		return normList(p.promptDisabled) === normList(serverSettings.promptDisabled);
-	};
-
 	const templateMeta = (p: (typeof settings.presets)[number]) => {
 		const toks = collectTemplateTokens(effectiveTemplate(p.promptTemplate));
 		const est = toks.reduce(
@@ -379,10 +367,7 @@ export function PromptTab({
 		(promptTemplateDraft.trim() && promptTemplateDraft.trim() !== DEFAULT_PROMPT_TEMPLATE) ||
 		Object.values(promptOverridesDraft).some((v) => v.trim());
 
-	const activeTemplateName = useMemo(
-		() => promptTemplates.find((p) => templateActive(p))?.name ?? "",
-		[promptTemplates, serverSettings],
-	);
+	const activeTplName = useMemo(() => activePromptTemplateName(serverSettings), [serverSettings]);
 
 	return (
 		<div className="prompt-d-page">
@@ -490,7 +475,7 @@ export function PromptTab({
 					) : (
 						<div className="prompt-d-tpl-list">
 							{promptTemplates.map((p) => {
-								const active = templateActive(p);
+								const active = p.name === activeTplName;
 								return (
 									<div className={`prompt-d-tpl-row${active ? " active" : ""}`} key={p.name}>
 										<button
@@ -575,13 +560,13 @@ export function PromptTab({
 				{promptTemplates.length > 0 && (
 					<select
 						className="prompt-d-tpl-select"
-						value={activeTemplateName}
+						value={activeTplName ?? ""}
 						aria-label={t("promptTemplateLibLabel")}
 						onChange={(e) => {
 							if (e.target.value) appSend({ type: "apply_preset", name: e.target.value });
 						}}
 					>
-						<option value="">{activeTemplateName || t("promptTemplateLibLabel")}</option>
+						<option value="">{activeTplName || t("promptTemplateLibLabel")}</option>
 						{promptTemplates.map((p) => (
 							<option key={p.name} value={p.name}>
 								{p.name}

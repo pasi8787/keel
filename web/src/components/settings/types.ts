@@ -46,7 +46,7 @@ export interface SettingsTerminalBridge {
 }
 
 export interface SettingsModalProps {
-	initialSection?: "plugins";
+	initialSection?: SettingsTab;
 	chat: {
 		settings: UiSettingsState | null;
 		plugins: UiPluginInfo[];
