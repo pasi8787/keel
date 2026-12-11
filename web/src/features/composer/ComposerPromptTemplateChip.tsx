@@ -15,7 +15,8 @@ export function ComposerPromptTemplateChip({ name, onOpen }: { name: string; onO
 	const tip = t("promptTemplateComposerTip", { name });
 	return (
 		<button type="button" className="btn prompt-tpl-chip" title={tip} aria-label={tip} onClick={onOpen}>
-			<HostIcon name="file" /> {name}
+			<HostIcon name="file" />
+			<span className="prompt-tpl-chip-name">{name}</span>
 		</button>
 	);
 }

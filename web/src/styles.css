@@ -3894,17 +3894,6 @@
 
 			justify-content: space-evenly;
 		}
-		.composer-tools-left .prompt-tpl-chip {
-			max-width: 160px;
-			min-width: 0;
-			overflow: hidden;
-			text-overflow: ellipsis;
-			white-space: nowrap;
-			font-size: var(--fs-11);
-			color: var(--accent);
-			background: var(--accent-soft);
-			border-color: var(--border);
-		}
 		.composer-tools-right {
 			flex-shrink: 0;
 		}
@@ -3960,14 +3949,6 @@
 				aspect-ratio: unset;
 				max-width: none;
 				flex: 0 0 auto;
-			}
-			/* 模板徽标是带文字的胶囊，不跟着图标按钮被压成方块（同 group-plan-toggle 豁免）。 */
-			.inputbox .composer-tools-left .btn.prompt-tpl-chip {
-				width: auto;
-				min-width: 0;
-				max-width: 160px;
-				aspect-ratio: unset;
-				flex: 0 1 auto;
 			}
 			.composer-tools-left .chip,
 			.composer-tools-center .chip {
@@ -6594,4 +6575,32 @@
 }
 .bgc-raw {
 	margin-top: 6px;
+}
+
+/* 「使用中」提示词模板徽标：带文字的胶囊，宽度无关（同 group-plan-toggle 豁免思路），
+ * 不被 `.inputbox .btn` 的 30px 圆形压成透明方块；名字省略号由子 span 承载。 */
+.inputbox .composer-tools-left .btn.prompt-tpl-chip {
+	width: auto;
+	height: auto;
+	min-width: 0;
+	max-width: 160px;
+	flex: 0 1 auto;
+	aspect-ratio: unset;
+	gap: 4px;
+	padding: 0 8px;
+	border-radius: 14px;
+	white-space: nowrap;
+	font-size: var(--fs-11);
+	color: var(--accent);
+	background: var(--accent-soft);
+	border-color: var(--border);
+}
+.inputbox .composer-tools-left .btn.prompt-tpl-chip .host-icon {
+	flex-shrink: 0;
+}
+.inputbox .composer-tools-left .btn.prompt-tpl-chip .prompt-tpl-chip-name {
+	min-width: 0;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
 }
