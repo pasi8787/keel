@@ -16,6 +16,7 @@ import { QuickAskPopover } from "../components/QuickAskPopover";
 import { RollbackDialog } from "../components/RollbackDialog";
 import { SessionTreePanel } from "../features/session-tree/SessionTreePanel";
 import { SandboxModal } from "../components/SandboxModal";
+import type { SettingsTab } from "../components/settings/types";
 import { ToolInfoDialog } from "../components/ToolInfoDialog";
 import { ToolInspectorModal } from "../components/ToolInspectorModal";
 import { isDesktopShell } from "../desktop";
@@ -70,8 +71,8 @@ export interface AppModalsProps {
 	setManageModelsOpen: (open: boolean) => void;
 	settingsOpen: boolean;
 	setSettingsOpen: (open: boolean) => void;
-	settingsInitialSection?: "plugins";
-	setSettingsInitialSection: (section: "plugins" | undefined) => void;
+	settingsInitialSection?: SettingsTab;
+	setSettingsInitialSection: (section: SettingsTab | undefined) => void;
 	onOpenIconEdit: () => void;
 	onOpenManageModels: () => void;
 	openTerminalDrawer: () => void;
