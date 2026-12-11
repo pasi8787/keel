@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useWorktreeRefresh } from "./components/WorktreeBanner";
+import type { SettingsTab } from "./components/settings/types";
 import { useOverlayZIndex } from "./overlay-stack";
 import "./native-cli.css";
 import { AppModals } from "./app/AppModals";
@@ -33,7 +34,6 @@ import { showBanner, dismissBanner, dismissBannersWhere } from "./banner-notice"
 import { registerAttachmentSink, registerSessionSwitchSink, composeToComposer, focusComposer } from "./composer-bridge";
 import { appendDraftAttachments } from "./composer-draft";
 import { useInlineToolContinue } from "./features/messages/use-inline-tool-continue";
-
 type ViewName = import("./components/BarItem").ViewName;
 export function App() {
 	const t = useT();
@@ -324,7 +324,7 @@ export function App() {
 	};
 	const [manageModelsOpen, setManageModelsOpen] = useState(false);
 	const [settingsOpen, setSettingsOpen] = useState(false);
-	const [settingsInitialSection, setSettingsInitialSection] = useState<"plugins" | undefined>();
+	const [settingsInitialSection, setSettingsInitialSection] = useState<SettingsTab | undefined>();
 	const [sandboxModalMode, setSandboxModalMode] = useState<"create" | "promote" | "apply" | null>(null);
 	const openSandboxCreateModal = useCallback(() => setSandboxModalMode("create"), []);
 	// 项目选择器由 App 单实例持有：顶栏 chip、侧栏停靠栏、cwd chip 都能打开同一个。
