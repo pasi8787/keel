@@ -38,6 +38,7 @@ import { QuestionQueue } from "../components/QuestionQueue";
 import { RemoteDesktopWindow } from "../components/RemoteDesktopWindow";
 import { RightPanel } from "../components/RightPanel";
 import { SideDock } from "../components/SideDock";
+import type { SettingsTab } from "../components/settings/types";
 import { ToolApprovalDialog } from "../components/ToolApprovalDialog";
 import { TopBar } from "../components/TopBar";
 import { WorktreeModal } from "../components/WorktreeBanner";
@@ -130,7 +131,7 @@ export interface WorkspaceShellProps {
 	drawer: "left" | "right" | null;
 	setDrawer: Dispatch<SetStateAction<"left" | "right" | null>>;
 	closeDrawer: (which: "terminal" | "git") => void;
-	setSettingsInitialSection: Dispatch<SetStateAction<"plugins" | undefined>>;
+	setSettingsInitialSection: Dispatch<SetStateAction<SettingsTab | undefined>>;
 	setSettingsOpen: (open: boolean) => void;
 	setBgTasksOpen: (open: boolean) => void;
 	setGlobalSearchOpen: (open: boolean) => void;
