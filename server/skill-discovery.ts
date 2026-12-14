@@ -332,8 +332,7 @@ export function discoverDiskSkills(opts: DiscoverSkillsOptions): DiscoveredSkill
 						try {
 							const subEntries = readdirSync(dirPath, { withFileTypes: true });
 							for (const sub of subEntries) {
-								if (!statFollow(sub, join(dirPath, sub.name)).isDir || sub.name.startsWith("."))
-									continue;
+								if (!statFollow(sub, join(dirPath, sub.name)).isDir || sub.name.startsWith(".")) continue;
 								const nestedMd = join(dirPath, sub.name, "SKILL.md");
 								if (existsSync(nestedMd)) {
 									try {
