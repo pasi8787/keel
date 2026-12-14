@@ -39,6 +39,8 @@ import { RemoteDesktopWindow } from "../components/RemoteDesktopWindow";
 import { RightPanel } from "../components/RightPanel";
 import { SideDock } from "../components/SideDock";
 import type { SettingsTab } from "../components/settings/types";
+import { ComposerPromptTemplatePicker } from "../features/composer/ComposerPromptTemplatePicker";
+import { activePromptTemplateName } from "../prompt-template-active";
 import { ToolApprovalDialog } from "../components/ToolApprovalDialog";
 import { TopBar } from "../components/TopBar";
 import { WorktreeModal } from "../components/WorktreeBanner";
@@ -376,6 +378,13 @@ export function WorkspaceShell({
 		[],
 	);
 	const terminalSide = isMobile ? "bottom" : terminalDock.side;
+	// 「使用中」模板只认服务端回显设置（设置弹窗里的草稿不算）；非 pi 引擎不判活。
+	const activeTpl = chat.engine === "pi" && chat.settings ? activePromptTemplateName(chat.settings) : null;
+	// 选择器菜单只列 prompt 范围模板；useMemo 稳住引用，避免 memo 化 picker 每帧重渲染。
+	const promptTemplateOptions = useMemo(
+		() => (chat.settings?.presets ?? []).filter((p) => p.scope === "prompt").map((p) => ({ name: p.name })),
+		[chat.settings],
+	);
 
 	// 进行中的上传：作为附件行（`ComposerAttachmentChips`）里的 pending 芯片原地显示。
 	// 数组必须引用稳定，否则 ChatInput 的 memo 每帧都失效；只在 `attachmentProgress` 变化时重建。
@@ -1199,6 +1208,16 @@ export function WorkspaceShell({
 													</div>
 												) : (
 													<ChatInput
+														promptTemplateChip={
+															<ComposerPromptTemplatePicker
+																templates={promptTemplateOptions}
+																activeName={activeTpl}
+																onOpenSettings={() => {
+																	setSettingsInitialSection("prompt");
+																	setSettingsOpen(true);
+																}}
+															/>
+														}
 														composerLeading={uiSlots["composer.leading"]}
 														composerActions={uiSlots["composer.actions"]}
 														onUiAction={onUiAction}

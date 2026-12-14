@@ -22,7 +22,7 @@ pi 编码智能体（`@earendil-works/pi-coding-agent` SDK）的 Web 聊天界�
 | 前端 HTTP 请求（URL + 口令 + 失败回执） | `web/src/api-client.ts`★ | [`architecture-ui.md`](docs/architecture-ui.md#http-请求websrcapi-clientts-单源) |
 | 安静模式（只显示每轮最终回复 / 零痕迹） | `web/src/quiet-fold.ts`★ | [`architecture-ui.md`](docs/architecture-ui.md#安静模式issue-956) |
 | 随手问 / 选中文字解释 | `server/quick-ask.ts` | [`architecture-ui.md`](docs/architecture-ui.md#随手问独立小窗) |
-| 系统提示词组装 / 设置保存回执 | `server/prompt-composer.ts`★ | [`architecture-system-prompt.md`](docs/architecture-system-prompt.md) |
+| 系统提示词组装 / 设置保存回执 | `server/prompt-composer.ts`★ · `web/src/prompt-template-active.ts`★ | [`architecture-system-prompt.md`](docs/architecture-system-prompt.md) |
 | **mermaid 图表** | `web/src/mermaid-render.ts`★ | [`architecture-plugin-ui.md`](docs/architecture-plugin-ui.md#fenced-code-渲染插件renderer-plugins) |
 | **ACP 引擎层 / 适配器安装 / 原生子会话** | `server/universal/acp/`★ | [`architecture-runtime.md`](docs/architecture-runtime.md) · [`architecture-pi-acp-engine.md`](docs/architecture-pi-acp-engine.md) |
 | 工具开关 / 工具提示词 / 内置工具覆盖 | `server/tool-manager.ts`★ | [`agent-rules.md`](docs/agent-rules.md#二工具定义与提示词规范) · [`tool-context-budget.md`](docs/tool-context-budget.md) |
