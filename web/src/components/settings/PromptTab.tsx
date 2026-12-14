@@ -56,12 +56,14 @@ export function PromptTab({
 	onPatch,
 	onJumpToModels,
 	onOpenPresetShare,
+	initialShowTemplates,
 }: {
 	settings: UiSettingsState;
 	serverSettings: UiSettingsState;
 	onPatch: (patch: PromptTabPatch) => void;
 	onJumpToModels: () => void;
 	onOpenPresetShare: (target: { name: string; tab: PresetShareTab }) => void;
+	initialShowTemplates?: boolean;
 }) {
 	const t = useT();
 	const tt = (k: string) => t(k as Parameters<typeof t>[0]);
@@ -86,7 +88,7 @@ export function PromptTab({
 	const [editingSource, setEditingSource] = useState<string | null>(null);
 	const [openSource, setOpenSource] = useState<string | null>(null);
 	const [activeTab, setActiveTab] = useState<"sources" | "files" | "modes">("sources");
-	const [showTemplates, setShowTemplates] = useState(false);
+	const [showTemplates, setShowTemplates] = useState(initialShowTemplates ?? false);
 
 	const [scmMsgDraft, setScmMsgDraft] = useState("");
 	const [scmMsgMode, setScmMsgMode] = useState<"append" | "replace">("append");

@@ -53,7 +53,7 @@ export const ComposerPromptTemplatePicker = memo(function ComposerPromptTemplate
 			direction="up"
 		>
 			<div className="dd-search-row">
-				<div className="dd-model-search-box">
+				<div className="dd-search-box">
 					<FiSearch />
 					<input
 						className="dd-search"
@@ -67,6 +67,7 @@ export const ComposerPromptTemplatePicker = memo(function ComposerPromptTemplate
 					type="button"
 					className="dd-search-gear"
 					title={t("promptTemplateOpenSettingsTip")}
+					aria-label={t("promptTemplateOpenSettingsTip")}
 					onClick={() => {
 						setOpen(false);
 						onOpenSettings();

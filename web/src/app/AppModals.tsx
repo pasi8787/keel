@@ -72,6 +72,8 @@ export interface AppModalsProps {
 	setSettingsOpen: (open: boolean) => void;
 	settingsInitialSection?: SettingsTab;
 	setSettingsInitialSection: (section: SettingsTab | undefined) => void;
+	settingsPromptTemplatesOpen: boolean;
+	setSettingsPromptTemplatesOpen: (open: boolean) => void;
 	onOpenIconEdit: () => void;
 	onOpenManageModels: () => void;
 	openTerminalDrawer: () => void;
@@ -166,6 +168,8 @@ export function AppModals({
 	setSettingsOpen,
 	settingsInitialSection,
 	setSettingsInitialSection,
+	settingsPromptTemplatesOpen,
+	setSettingsPromptTemplatesOpen,
 	onOpenIconEdit,
 	onOpenManageModels,
 	openTerminalDrawer,
@@ -313,11 +317,16 @@ export function AppModals({
 						models={chat.models}
 						terminal={terminal}
 						initialSection={settingsInitialSection}
+						initialShowTemplates={settingsPromptTemplatesOpen}
 						onSwitchToTerminal={() => {
 							setSettingsOpen(false);
+							setSettingsPromptTemplatesOpen(false);
 							openTerminalDrawer();
 						}}
-						onClose={() => setSettingsOpen(false)}
+						onClose={() => {
+							setSettingsOpen(false);
+							setSettingsPromptTemplatesOpen(false);
+						}}
 						onOpenIconEdit={onOpenIconEdit}
 						onOpenManageModels={onOpenManageModels}
 						sound={sound}
