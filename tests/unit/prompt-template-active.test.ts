@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { activePromptTemplateName, filterPromptTemplatesByName } from "../../web/src/prompt-template-active.js";
 import { DEFAULT_PROMPT_TEMPLATE } from "../../server/prompt-composer.js";
-import type { UiSettingsPreset } from "../../server/core/runtime/protocol.js";
+import type { UiSettingsPreset } from "../../shared/protocol.js";
 
 function makePreset(overrides: Partial<UiSettingsPreset> & { name: string }): UiSettingsPreset {
 	return {
