@@ -1929,6 +1929,8 @@
 		"promptTemplateSaveNamePh": "Şablon adı…",
 		"promptTemplateSaveBtn": "Şablon olarak kaydet",
 		"promptTemplateActive": "Kullanımda",
+		"promptTemplateComposerTip": "Sistem istemi “{name}” şablonunu kullanıyor. Sistem istemi ayarlarını açmak için tıklayın.",
+		"promptTemplatePickerTip": "İstem şablonları ara…",
 		"promptTemplateEmpty": "Henüz şablon yok. Geçerli bileşimi “Şablon olarak kaydet” ile kaydedin.",
 		"promptTemplateMetaOv": "{n} geçersiz kılma",
 		"promptTemplateMetaOff": "{n} kapalı",

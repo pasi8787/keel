@@ -1925,6 +1925,8 @@
 	"promptTemplateSaveNamePh": "模板名称…",
 	"promptTemplateSaveBtn": "另存为模板",
 	"promptTemplateActive": "使用中",
+	"promptTemplateComposerTip": "系统提示词正在使用模板“{name}”。点击打开系统提示词设置。",
+	"promptTemplatePickerTip": "搜索提示词模板…",
 	"promptTemplateEmpty": "还没有模板。调整好组合后点「另存为模板」保存一份。",
 	"promptTemplateMetaOv": "覆盖 {n}",
 	"promptTemplateMetaOff": "停用 {n}",
