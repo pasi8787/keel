@@ -49,6 +49,8 @@ export interface SettingsTerminalBridge {
 export interface SettingsModalProps {
 	initialSection?: SettingsTab;
 	models: ModelInfo[];
+	/** 打开设置时是否展开 Prompt 模板折叠区（由输入框模板选择器跳入时置 true） */
+	initialShowTemplates?: boolean;
 	chat: {
 		settings: UiSettingsState | null;
 		plugins: UiPluginInfo[];

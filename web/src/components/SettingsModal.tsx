@@ -98,6 +98,7 @@ function LoadedSettingsModal({
 	serverSettings,
 	terminal,
 	initialSection,
+	initialShowTemplates,
 	onSwitchToTerminal,
 	onClose,
 	onOpenIconEdit,
@@ -128,7 +129,6 @@ function LoadedSettingsModal({
 	const defaultTab: SettingsTab = isPi ? "prompt" : "models";
 	const [tab, setTab] = useState<SettingsTab>(initialSection ?? defaultTab);
 	const modalRef = useRef<HTMLDivElement>(null);
-
 	const narrow = useNarrowLayout();
 	const [mobileHome, setMobileHome] = useState(() => !initialSection);
 	const wasNarrow = useRef(narrow);
@@ -198,7 +198,6 @@ function LoadedSettingsModal({
 	const hasStalePluginCode = (chat.plugins ?? []).some((p) => Boolean(p.staleVersion));
 	const hasPluginAttention = hasBuiltinPluginUpdate || hasAnyPluginUpdate || hasStalePluginCode;
 	const inDesktopShell = isDesktopShell();
-
 	const [tabSearchQuery, setTabSearchQuery] = useState("");
 	const searchInputRef = useRef<HTMLInputElement>(null);
 	const triggerSyncState = pulseSaved;
@@ -510,6 +509,7 @@ function LoadedSettingsModal({
 											onPatch={setPartial}
 											onJumpToModels={() => handleTabChange("models")}
 											onOpenPresetShare={setPresetShareFor}
+											initialShowTemplates={initialShowTemplates}
 										/>
 									)}
 									{tab === "context" && <ContextQueueTab settings={settings} onPatch={setPartial} models={models} />}

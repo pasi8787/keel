@@ -140,6 +140,7 @@ export interface WorkspaceShellProps {
 	closeDrawer: (which: "terminal" | "git") => void;
 	setSettingsInitialSection: Dispatch<SetStateAction<SettingsTab | undefined>>;
 	setSettingsOpen: (open: boolean) => void;
+	setSettingsPromptTemplatesOpen: (open: boolean) => void;
 	setBgTasksOpen: (open: boolean) => void;
 	setGlobalSearchOpen: (open: boolean) => void;
 	iconEditOpen: boolean;
@@ -285,6 +286,7 @@ export function WorkspaceShell({
 	closeDrawer,
 	setSettingsInitialSection,
 	setSettingsOpen,
+	setSettingsPromptTemplatesOpen,
 	setBgTasksOpen,
 	setGlobalSearchOpen,
 	iconEditOpen,
@@ -1244,6 +1246,7 @@ export function WorkspaceShell({
 																activeName={activeTpl}
 																onOpenSettings={() => {
 																	setSettingsInitialSection("prompt");
+																	setSettingsPromptTemplatesOpen(true);
 																	setSettingsOpen(true);
 																}}
 															/>
