@@ -1931,6 +1931,7 @@
 		"promptTemplateActive": "In use",
 		"promptTemplateComposerTip": "System prompt is using template “{name}”. Click to open System prompt settings.",
 		"promptTemplatePickerTip": "Search prompt templates…",
+		"promptTemplateOpenSettingsTip": "Open System prompt settings",
 		"promptTemplateEmpty": "No templates yet. Save the current composition with “Save as template”.",
 		"promptTemplateMetaOv": "{n} overrides",
 		"promptTemplateMetaOff": "{n} off",

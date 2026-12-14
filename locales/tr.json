@@ -1931,6 +1931,7 @@
 		"promptTemplateActive": "Kullanımda",
 		"promptTemplateComposerTip": "Sistem istemi “{name}” şablonunu kullanıyor. Sistem istemi ayarlarını açmak için tıklayın.",
 		"promptTemplatePickerTip": "İstem şablonları ara…",
+		"promptTemplateOpenSettingsTip": "Sistem istemi ayarlarını aç",
 		"promptTemplateEmpty": "Henüz şablon yok. Geçerli bileşimi “Şablon olarak kaydet” ile kaydedin.",
 		"promptTemplateMetaOv": "{n} geçersiz kılma",
 		"promptTemplateMetaOff": "{n} kapalı",
