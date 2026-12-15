@@ -15,6 +15,7 @@ import { PluginModal } from "../components/PluginModal";
 import { QuickAskPopover } from "../components/QuickAskPopover";
 import { RollbackDialog } from "../components/RollbackDialog";
 import { SandboxModal } from "../components/SandboxModal";
+import type { SettingsTab } from "../components/settings/types";
 import { ToolInfoDialog } from "../components/ToolInfoDialog";
 import { ToolInspectorModal } from "../components/ToolInspectorModal";
 import { isDesktopShell } from "../desktop";
@@ -69,8 +70,10 @@ export interface AppModalsProps {
 	setManageModelsOpen: (open: boolean) => void;
 	settingsOpen: boolean;
 	setSettingsOpen: (open: boolean) => void;
-	settingsInitialSection?: "plugins";
-	setSettingsInitialSection: (section: "plugins" | undefined) => void;
+	settingsInitialSection?: SettingsTab;
+	setSettingsInitialSection: (section: SettingsTab | undefined) => void;
+	settingsPromptTemplatesOpen: boolean;
+	setSettingsPromptTemplatesOpen: (open: boolean) => void;
 	onOpenIconEdit: () => void;
 	onOpenManageModels: () => void;
 	openTerminalDrawer: () => void;
@@ -165,6 +168,8 @@ export function AppModals({
 	setSettingsOpen,
 	settingsInitialSection,
 	setSettingsInitialSection,
+	settingsPromptTemplatesOpen,
+	setSettingsPromptTemplatesOpen,
 	onOpenIconEdit,
 	onOpenManageModels,
 	openTerminalDrawer,
@@ -312,11 +317,16 @@ export function AppModals({
 						models={chat.models}
 						terminal={terminal}
 						initialSection={settingsInitialSection}
+						initialShowTemplates={settingsPromptTemplatesOpen}
 						onSwitchToTerminal={() => {
 							setSettingsOpen(false);
+							setSettingsPromptTemplatesOpen(false);
 							openTerminalDrawer();
 						}}
-						onClose={() => setSettingsOpen(false)}
+						onClose={() => {
+							setSettingsOpen(false);
+							setSettingsPromptTemplatesOpen(false);
+						}}
 						onOpenIconEdit={onOpenIconEdit}
 						onOpenManageModels={onOpenManageModels}
 						sound={sound}
