@@ -72,9 +72,9 @@ import {
 } from "../features/composer/use-composer-resize";
 import { useComposerSubmit } from "../features/composer/use-composer-submit";
 import type { ChatInputProps } from "../features/composer/chat-input-props";
+import { promptTemplateChipIndex } from "../features/composer/prompt-tpl-slot";
 
 const IS_TOUCH = detectTouchFirstDevice();
-
 const COMPOSER_MAX_H = 320;
 
 export const ChatInput = memo(function ChatInput({
@@ -116,6 +116,7 @@ export const ChatInput = memo(function ChatInput({
 	composerLeading,
 	composerActions,
 	onUiAction,
+	promptTemplateChip,
 	dshPermCurrent,
 	claudePermCurrent,
 	claudePermModes,
@@ -562,7 +563,6 @@ export const ChatInput = memo(function ChatInput({
 		}
 		if (others.length > 0) onAddLocalFiles(others);
 	};
-
 	const onPaste = (e: React.ClipboardEvent<HTMLTextAreaElement>) => {
 		const files = collectClipboardFiles(e.clipboardData?.items, e.clipboardData?.files);
 		if (files.length === 0) return;
@@ -576,9 +576,7 @@ export const ChatInput = memo(function ChatInput({
 		const info = models.find((x) => x.id === m.id);
 		return info && info.vision === false ? t("modelNoVision", { name: info.name }) : null;
 	};
-
 	const sessionReady = ready && Boolean(sessionId);
-
 	const lastTextRef = useRef(text);
 	useEffect(() => {
 		lastTextRef.current = text;
@@ -860,10 +858,10 @@ export const ChatInput = memo(function ChatInput({
 		[composerLeading],
 	);
 	const composerWired = composerActions !== undefined;
-	const composerGroups = useMemo(
-		() => groupByAlign((composerActions ?? []).filter((it) => !it.hidden)),
-		[composerActions],
-	);
+	const composerGroups = useMemo(() => {
+		const groups = groupByAlign((composerActions ?? []).filter((it) => !it.hidden));
+		return { ...groups, tplSlot: promptTemplateChipIndex(groups.start) };
+	}, [composerActions]);
 	const renderPluginAction = (it: import("../ui-slots").UiSlotEntry) => {
 		if (it.kind === "select" && it.options?.length) {
 			const cur = it.options.some((o) => o.value === it.value) ? (it.value as string) : it.options[0]!.value;
@@ -900,7 +898,6 @@ export const ChatInput = memo(function ChatInput({
 			</button>
 		);
 	};
-
 	const canSteer = Boolean(capabilities.steer !== false);
 	const showGoalToggle = goalModeEnabled && !groupDevices && !goalActive;
 	const goalToggle = showGoalToggle ? (
@@ -1320,7 +1317,9 @@ export const ChatInput = memo(function ChatInput({
 							<div className="composer-tools-left">
 								{goalToggle}
 								{leadingActions.map((it) => withEntryMenu(it, renderPluginAction(it)))}
-								{composerGroups.start.map(renderComposerEntry)}
+								{composerGroups.start.slice(0, composerGroups.tplSlot).map(renderComposerEntry)}
+								{promptTemplateChip}
+								{composerGroups.start.slice(composerGroups.tplSlot).map(renderComposerEntry)}
 							</div>
 							{composerGroups.center.length > 0 && (
 								<div className="composer-tools-center">{composerGroups.center.map(renderComposerEntry)}</div>
@@ -1355,6 +1354,7 @@ export const ChatInput = memo(function ChatInput({
 									defaultModel={defaultModel}
 									compact
 								/>
+								{promptTemplateChip}
 								{dshPermOptions && dshPermOptions.length > 0 && dshPermDefault !== undefined && (
 									<DshPermissionBar
 										compact

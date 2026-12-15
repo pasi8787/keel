@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useWorktreeRefresh } from "./components/WorktreeBanner";
 import { useOverlayZIndex } from "./overlay-stack";
 import "./native-cli.css";
+import type { SettingsTab } from "./components/settings/types";
 import { AppModals } from "./app/AppModals";
 import { WorkspaceShell } from "./app/WorkspaceShell";
 import { useAppNotificationsAndTts } from "./app/use-app-notifications-tts";
@@ -71,7 +72,6 @@ export function App() {
 	const instanceName = resolveInstanceName(faviconSettings);
 
 	useEffect(() => void syncServerFaviconConfig(), []);
-
 	useInlineToolContinue(send);
 	useEffect(() => {
 		const name = projectTitle ? resolveProjectDisplayName(cwd, chat.projects) : "";
@@ -319,7 +319,9 @@ export function App() {
 	};
 	const [manageModelsOpen, setManageModelsOpen] = useState(false);
 	const [settingsOpen, setSettingsOpen] = useState(false);
-	const [settingsInitialSection, setSettingsInitialSection] = useState<"plugins" | undefined>();
+	const [settingsInitialSection, setSettingsInitialSection] = useState<SettingsTab | undefined>();
+	// 输入框模板选择器跳设置时置 true：Settings 打开后 Prompt 模板折叠区初始展开，关闭时复位。
+	const [settingsPromptTemplatesOpen, setSettingsPromptTemplatesOpen] = useState(false);
 	const [sandboxModalMode, setSandboxModalMode] = useState<"create" | "promote" | "apply" | null>(null);
 	const openSandboxCreateModal = useCallback(() => setSandboxModalMode("create"), []);
 	// 项目选择器由 App 单实例持有：顶栏 chip、侧栏停靠栏、cwd chip 都能打开同一个。
@@ -413,7 +415,6 @@ export function App() {
 		} catch {}
 	}, [chat.state?.model?.provider, chat.state?.model?.id]);
 	useAppNotificationsAndTts({ chat, activeSessionId, sound, tts, send, pushNotice });
-
 	const panelSend = useCallback(
 		(msg: ClientMessage) => {
 			if (!msg.type.startsWith("list_") && !msg.type.startsWith("get_")) {
@@ -520,7 +521,6 @@ export function App() {
 				: null,
 		[model, thinkingLevel, availableThinkingLevels],
 	);
-
 	const {
 		openTerminalDrawer,
 		closeDrawer,
@@ -578,7 +578,6 @@ export function App() {
 		reloadThemes,
 		setThemeMarketOpen,
 	});
-
 	return (
 		<WorkspaceShell
 			chat={chat}
@@ -637,6 +636,7 @@ export function App() {
 			closeDrawer={closeDrawer}
 			setSettingsInitialSection={setSettingsInitialSection}
 			setSettingsOpen={setSettingsOpen}
+			setSettingsPromptTemplatesOpen={setSettingsPromptTemplatesOpen}
 			setBgTasksOpen={setBgTasksOpen}
 			setGlobalSearchOpen={setGlobalSearchOpen}
 			iconEditOpen={iconEditOpen}
@@ -732,9 +732,12 @@ export function App() {
 				setSettingsOpen={setSettingsOpen}
 				settingsInitialSection={settingsInitialSection}
 				setSettingsInitialSection={setSettingsInitialSection}
+				settingsPromptTemplatesOpen={settingsPromptTemplatesOpen}
+				setSettingsPromptTemplatesOpen={setSettingsPromptTemplatesOpen}
 				onOpenIconEdit={() => setIconEditOpen(true)}
 				onOpenManageModels={() => {
 					setSettingsOpen(false);
+					setSettingsPromptTemplatesOpen(false);
 					setManageModelsOpen(true);
 				}}
 				openTerminalDrawer={openTerminalDrawer}
