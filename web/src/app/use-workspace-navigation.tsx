@@ -13,6 +13,7 @@ import {
 import type { BarHostProps, ViewName } from "../components/BarItem";
 import type { BottomDockTab } from "../components/BottomDock";
 import { PluginPage } from "../components/PluginPage";
+import type { SettingsTab } from "../components/settings/types";
 import type { TopBar } from "../components/TopBar";
 import { focusComposer } from "../composer-bridge";
 import { useT } from "../i18n";
@@ -107,7 +108,7 @@ export function useWorkspaceNavigation({
 	uiScmToolbar: UiSlotEntry[];
 	onUiAction: ReturnType<typeof usePluginHostBridge>["onUiAction"];
 	setGlobalSearchOpen: Dispatch<SetStateAction<boolean>>;
-	setSettingsInitialSection: Dispatch<SetStateAction<"plugins" | undefined>>;
+	setSettingsInitialSection: Dispatch<SetStateAction<SettingsTab | undefined>>;
 	setSettingsOpen: Dispatch<SetStateAction<boolean>>;
 	setBgTasksOpen: Dispatch<SetStateAction<boolean>>;
 	openSandboxCreateModal: () => void;

@@ -1456,12 +1456,6 @@ body.is-desktop-mac:not(.is-desktop-fullscreen) .topbar {
 	border-color: color-mix(in srgb, var(--accent) 45%, var(--border));
 }
 
-.dd-footer {
-	border-top: 1px solid var(--border-soft);
-	margin-top: 6px;
-	padding-top: 3px;
-}
-
 .dd-menu.dd-menu-model {
 	display: flex;
 	flex-direction: column;
@@ -1490,27 +1484,35 @@ body.is-desktop-mac:not(.is-desktop-fullscreen) .topbar {
 	min-width: 0;
 	max-height: none;
 }
-.dd-menu.dd-menu-model .dd-footer,
-.modal.dd-menu-model .dd-footer,
-.dd-menu-model .dd-footer {
-	flex-shrink: 0;
-}
-.dd-footer .dd-refresh {
-	border-top: none;
-	margin-top: 0;
-}
-
+/* 搜索行容器：扁平排布（搜索盒胶囊 + 独立按钮），对齐 UniversalModelPicker 的
+   .dd-model-toolbar 工具栏形态；行本身不再带边框/背景/内边距。 */
 .dd-search-row {
 	display: flex;
 	align-items: center;
 	gap: 7px;
 	margin: 2px 8px 6px;
+}
+/* 搜索盒胶囊：FiSearch 图标 + 过滤输入框；高度对齐 .dd-model-search-box，分层改用无描边浅面 + 聚焦色环。 */
+.dd-search-box {
+	flex: 1 1 auto;
+	min-width: 0;
+	display: flex;
+	align-items: center;
+	gap: 7px;
 	padding: 0 8px;
+	height: 30px;
 	/* 无描边：靠浅面 + 聚焦时的强调色环分层 */
 	border: 0;
 	border-radius: 9px;
 	background: color-mix(in oklab, var(--text) 5%, transparent);
 	color: var(--text-faint);
+}
+.dd-search-box:focus-within {
+	background: color-mix(in oklab, var(--text) 8%, transparent);
+	box-shadow: 0 0 0 1.5px var(--accent);
+}
+.dd-search-box svg {
+	flex: none;
 }
 
 .dd-current-row {
@@ -1578,13 +1580,6 @@ body.is-desktop-mac:not(.is-desktop-fullscreen) .topbar {
 	border-radius: 4px;
 	color: var(--accent);
 	white-space: nowrap;
-}
-.dd-search-row:focus-within {
-	background: color-mix(in oklab, var(--text) 8%, transparent);
-	box-shadow: 0 0 0 1.5px var(--accent);
-}
-.dd-search-row svg {
-	flex: none;
 }
 .dd-search {
 	flex: 1;

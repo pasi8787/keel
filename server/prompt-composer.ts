@@ -1,24 +1,19 @@
 import { pick, type ServerLang } from "./i18n.js";
 
-/**
- * 内置默认提示词配置的来源顺序（= 设置面板的行顺序 = DEFAULT_PROMPT_TEMPLATE 的拼装顺序）。
- * 与出厂默认一致：人格 → 行为要求 → 项目上下文 → 工具 → 行内标记引导 → 技能 → 工作目录 → 追加段 → 插件开发指南（默认停用）。
- */
-export const PROMPT_TOKENS = [
-	"soul",
-	"guidelines",
-	"context",
-	"tools",
-	"markers",
-	"skills",
-	"cwd",
-	"append",
-	"plugin_dev",
-] as const;
+import {
+	DEFAULT_PROMPT_TEMPLATE,
+	PROMPT_TOKENS,
+	effectiveTemplate,
+	type PromptToken,
+} from "./core/runtime/prompt-template.js";
+
+// 模板规范化原语（PROMPT_TOKENS / DEFAULT_PROMPT_TEMPLATE / effectiveTemplate / PromptToken）的
+// 单源在 server/core/runtime/prompt-template.ts（服务端与 web 共用）；此处原样再导出，
+// 存量服务端调用方继续从本文件导入不受影响。
+export { DEFAULT_PROMPT_TEMPLATE, PROMPT_TOKENS, effectiveTemplate };
+export type { PromptToken };
 
 export const READONLY_PROMPT_SOURCES = ["tools", "markers", "plugin_dev", "context", "skills", "cwd"] as const;
-
-export type PromptToken = (typeof PROMPT_TOKENS)[number];
 
 export const DEFAULT_PROMPT_DISABLED: string[] = ["plugin_dev"];
 
@@ -43,8 +38,6 @@ export function isPromptToken(token: string): boolean {
 	return (PROMPT_TOKENS as readonly string[]).includes(token);
 }
 
-export const DEFAULT_PROMPT_TEMPLATE = PROMPT_TOKENS.map((t) => `{{${t}}}`).join("\n\n");
-
 const TOKEN_RE = /\{\{\s*([A-Za-z_][A-Za-z0-9_]*)\s*\}\}/g;
 
 export function collectTemplateTokens(template: string): string[] {
@@ -53,11 +46,6 @@ export function collectTemplateTokens(template: string): string[] {
 		if (!out.includes(m[1])) out.push(m[1]);
 	}
 	return out;
-}
-
-export function effectiveTemplate(template: string): string {
-	const t = (template ?? "").trim();
-	return t || DEFAULT_PROMPT_TEMPLATE;
 }
 
 export function overrideOf(overrides: Record<string, string> | undefined, token: string): string {
