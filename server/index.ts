@@ -82,6 +82,7 @@ import { createCoreModelAdmin } from "./core-model-adapter.js";
 import { createCoreSettingsAdapter } from "./core-settings-adapter.js";
 import { createApprovalRuleDecider } from "./approval-rule-decider.js";
 import { ApprovalRulesStore } from "./core/runtime/approval-rules.js";
+import { ApprovalAuditLogger } from "./core/runtime/approval-audit.js";
 import { MarkerService } from "./marker-service.js";
 import { createCoreSlashCommands } from "./core-commands-adapter.js";
 import { createCoreAttachments } from "./core-attachments-adapter.js";
@@ -295,6 +296,8 @@ try {
 	console.warn(`[data] 无法创建数据目录 ${DATA_DIR}: ${(err as Error).message}`);
 }
 const sharedStateStore = new ClientStateStore(join(DATA_DIR, "client-state.json"));
+// 审批审计日志单实例：内置/宿主两条闸路共用这一份，seq 与轮转状态不分裂。
+const approvalAudit = new ApprovalAuditLogger(DATA_DIR);
 const pendingCheckpointStore = createPendingCheckpointStore();
 /**
  * 审批规则库（单例）：设置页（pi 与 keel 共用一份规则表）与 keel 的规则先判都读它。
@@ -2351,6 +2354,8 @@ function ensureEngine(engine: EngineId): EngineService {
 			onClientAdopted: (oldId, newId) => backgroundTasks.rebindClient(oldId, newId),
 			// 设置/项目/模型记忆的唯一写者：进程里共用这一份（两套实例写同一个文件会互相覆盖）。
 			stateStore: sharedStateStore,
+			// 审批决策审计（#722）：全进程唯一写者，两条闸路共用这一份。
+			onAudit: (entry) => approvalAudit.record(entry),
 			modelAdmin: (sinks) =>
 				createCoreModelAdmin({
 					agentDir: getAgentDir(),
