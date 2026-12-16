@@ -66,6 +66,8 @@ export interface CoreEngineOptions extends HostFaceFactories {
 	 * 无在线桌面端/浏览器连接时，后台会话（如定时任务）调用 `browser_page` 的无头浏览器兜底实现。
 	 */
 	headlessPageCall?: import("../contracts/page.js").PageCallFn;
+	/** 审批决策审计（#722）：宿主注入的单源写者，透传给内置/宿主两条闸路；缺省 = 不落审计。 */
+	onAudit?: import("../approval-audit.js").ToolAuditRecordFn;
 	version: string;
 	attach?: boolean;
 	agentDir?: string;

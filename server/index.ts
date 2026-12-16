@@ -55,6 +55,7 @@ import { VERSION, getAgentDir } from "@earendil-works/pi-coding-agent";
 import { sdkCopies, sdkOriginNote } from "./sdk-origin.js";
 import { createGroupRouterModelDirectory } from "./group-router-models.js";
 import { ApprovalRulesStore } from "./core/runtime/approval-rules.js";
+import { ApprovalAuditLogger } from "./core/runtime/approval-audit.js";
 import { resolveServerLang, type ServerLang } from "./core/runtime/i18n.js";
 import { BackgroundTaskService } from "./background-task-service.js";
 import { CoreUiBridges } from "./core-ui-bridge-adapter.js";
@@ -173,6 +174,8 @@ const pendingCheckpointStore = createPendingCheckpointStore();
  * 两个实例各自 mtime 缓存会短暂分叉，所以只建一个。
  */
 const sharedApprovalRules = new ApprovalRulesStore(join(DATA_DIR, "approval-rules.json"));
+// 审批审计日志单实例：内置/宿主两条闸路共用这一份，seq 与轮转状态不分裂。
+const approvalAudit = new ApprovalAuditLogger(DATA_DIR);
 const EXPLICIT_CWD = cliFlag("--cwd");
 const CWD = EXPLICIT_CWD ? resolve(EXPLICIT_CWD) : (sharedStateStore.getLastCwd() ?? "");
 if (CWD) {
@@ -733,6 +736,8 @@ const { ensureEngine } = createEngineRegistry({
 	getGlobalRemoteSshService,
 	appVersion,
 	getConversationDelivery: () => conversationDelivery,
+	// 审批决策审计（#722）：全进程唯一写者，两条闸路共用这一份。
+	onAudit: (entry) => approvalAudit.record(entry),
 });
 
 const ownerRouting = createOwnerRouting({ holders: engineHolders });
