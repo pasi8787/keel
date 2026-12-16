@@ -78,6 +78,8 @@ export interface EngineRegistryDeps {
 	getGlobalRemoteSshService: () => RemoteSshService | null;
 	appVersion: () => string;
 	getConversationDelivery?: () => CoreEngineOptions["conversationDelivery"];
+	/** 审批决策审计（#722）：宿主注入的单源写者，内置/宿主两条闸路共用；缺省 = 不落审计。 */
+	onAudit?: CoreEngineOptions["onAudit"];
 }
 
 export function createEngineRegistry(deps: EngineRegistryDeps): {
@@ -112,6 +114,7 @@ export function createEngineRegistry(deps: EngineRegistryDeps): {
 		getGlobalRemoteSshService,
 		appVersion,
 		getConversationDelivery,
+		onAudit,
 	} = deps;
 
 	const externalSubagents = createExternalSubagentsBridge({
@@ -256,6 +259,7 @@ export function createEngineRegistry(deps: EngineRegistryDeps): {
 					acpPool,
 					externalSubagents,
 					...(getConversationDelivery?.() ? { conversationDelivery: getConversationDelivery() } : {}),
+					...(onAudit ? { onAudit } : {}),
 				});
 				setPiServiceInstance(piServiceInstance);
 			}

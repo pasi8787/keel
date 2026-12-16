@@ -12,6 +12,7 @@ import {
 import type { ToolDefinition } from "@earendil-works/pi-coding-agent";
 import { withToolGuard, makeLateToolGuard, type AskApprovalFn, type ToolGuardHook } from "../../tool-guards.js";
 import type { ApprovalRule } from "../../approval-rules.js";
+import type { ToolAuditRecordFn } from "../../approval-audit.js";
 import type { ServerLang } from "../../i18n.js";
 import type { RemoteSdkOperationsFactory } from "../../contracts/remote-ops.js";
 import type { BackgroundPort, BashAbortRegistry } from "../../contracts/background.js";
@@ -26,6 +27,8 @@ export interface GuardedToolOptions {
 	getLang: () => ServerLang;
 	askApproval: AskApprovalFn;
 	getRoots?: () => string[];
+	/** 审批决策审计（#722）：宿主注入的单源写者；缺省 = 不落审计。 */
+	onAudit?: ToolAuditRecordFn;
 	getRules?: () => ApprovalRule[] | undefined;
 	isApprovalEnabled?: () => boolean;
 	conversationId?: () => string | undefined;
@@ -245,6 +248,7 @@ export function createGuardedBuiltinTools(
 		getRules: options.getRules,
 		isApprovalEnabled: options.isApprovalEnabled,
 		askApproval: options.askApproval,
+		onAudit: options.onAudit,
 	};
 
 	const killableBash = options.bashKills

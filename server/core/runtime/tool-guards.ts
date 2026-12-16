@@ -729,6 +729,7 @@ export function wrapPatchToolWithPermission(
 	getConversationId?: () => string | undefined,
 	getRules?: () => ApprovalRule[] | undefined,
 	isApprovalEnabled?: () => boolean,
+	onAudit?: ToolAuditRecordFn,
 ): ToolDefinition {
 	return {
 		...tool,
@@ -809,6 +810,15 @@ export function wrapPatchToolWithPermission(
 					}
 				}
 				if (denied) {
+					onAudit?.({
+						conversationId: getConversationId?.(),
+						toolName: "patch",
+						params,
+						decision: "denied",
+						decisionSource: "rule_denied",
+						categoryId: denied.category?.id,
+						reason: denied.reason,
+					});
 					return {
 						content: [
 							{

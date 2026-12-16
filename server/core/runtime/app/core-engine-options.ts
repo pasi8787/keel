@@ -44,6 +44,8 @@ export interface CoreEngineOptions extends HostFaceFactories {
 	hostTools?: HostToolPorts;
 
 	headlessPageCall?: import("../contracts/page.js").PageCallFn;
+	/** 审批决策审计（#722）：宿主注入的单源写者，透传给内置/宿主两条闸路；缺省 = 不落审计。 */
+	onAudit?: import("../approval-audit.js").ToolAuditRecordFn;
 	version: string;
 	attach?: boolean;
 	agentDir?: string;

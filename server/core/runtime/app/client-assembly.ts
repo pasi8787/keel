@@ -289,6 +289,8 @@ export function assembleClient(ctx: ClientAssemblyContext): {
 		pluginTools: ctx.pluginTools,
 		pluginToolFilter: (cid, conv) => ctx.pluginToolFilter(cid, conv),
 		toolGuard: () => ctx.toolGuard,
+		// 审批决策审计（#722）：宿主单源实例透传给两条闸路。
+		onAudit: options.onAudit,
 		remoteOpsOf: options.remoteOpsOf,
 		langOf: (cid) => ctx.langOf(cid),
 
