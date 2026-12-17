@@ -1,6 +1,10 @@
 import { describe, expect, it, vi } from "vitest";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import type { ToolDefinition } from "@earendil-works/pi-coding-agent";
+import type { ApprovalRule } from "../../server/approval-rules.js";
 import {
+	implicitApprovalRoots,
 	withApprovalGate,
 	withToolGuard,
 	withPlanModeGate,
@@ -250,5 +254,110 @@ describe("tool guard cancellation", () => {
 		await wrapped.execute("call", { command: "rm -rf ./tmp" }, new AbortController().signal, undefined, {} as any);
 		expect(ask).not.toHaveBeenCalled();
 		expect(execute).toHaveBeenCalledTimes(1);
+	});
+});
+
+describe("implicit os.tmpdir() approval root", () => {
+	const outsideRule = (tools: string[]): ApprovalRule => ({
+		id: "test.outside",
+		enabled: true,
+		tools,
+		field: "path",
+		match: "outside_workspace",
+		value: "",
+		action: "ask",
+		label: "Outside workspace",
+	});
+
+	it("implicitApprovalRoots is exactly the OS temp dir", () => {
+		expect(implicitApprovalRoots()).toEqual([tmpdir()]);
+	});
+
+	it("write wrapper: tmpdir target skips approval without user roots", async () => {
+		const ask = vi.fn<AskApprovalFn>(async () => ({ decision: "approve" }));
+		const { tool, execute } = base("write");
+		const wrapped = wrapWriteToolWithPermission(
+			cwd,
+			() => "danger-full-access",
+			() => [],
+			() => "en",
+			ask,
+			() => "conv",
+			() => [outsideRule(["write"])],
+			tool,
+		);
+		const res = (await wrapped.execute(
+			"call",
+			{ path: join(tmpdir(), "keel-tmp-write-probe.txt"), content: "x" },
+			new AbortController().signal,
+			undefined,
+			{} as any,
+		)) as any;
+		expect(ask).not.toHaveBeenCalled();
+		expect(execute).toHaveBeenCalledTimes(1);
+		expect(res.isError).toBeUndefined();
+	});
+
+	it("edit wrapper: tmpdir target skips approval without user roots", async () => {
+		const ask = vi.fn<AskApprovalFn>(async () => ({ decision: "approve" }));
+		const { tool, execute } = base("edit");
+		const wrapped = wrapEditToolWithPermission(
+			cwd,
+			() => "danger-full-access",
+			() => [],
+			() => "en",
+			ask,
+			() => "conv",
+			() => [outsideRule(["edit"])],
+			tool,
+		);
+		const res = (await wrapped.execute(
+			"call",
+			{ path: join(tmpdir(), "keel-tmp-edit-probe.txt"), oldText: "a", newText: "b" },
+			new AbortController().signal,
+			undefined,
+			{} as any,
+		)) as any;
+		expect(ask).not.toHaveBeenCalled();
+		expect(execute).toHaveBeenCalledTimes(1);
+		expect(res.isError).toBeUndefined();
+	});
+
+	it("patch wrapper: tmpdir target skips approval, outside target still asks", async () => {
+		const ask = vi.fn<AskApprovalFn>(async () => ({ decision: "approve" }));
+		const { tool, execute } = base("patch");
+		const wrapped = wrapPatchToolWithPermission(
+			tool,
+			cwd,
+			() => "danger-full-access",
+			() => [],
+			() => "en",
+			ask,
+			() => "conv",
+			() => [outsideRule(["patch"])],
+		);
+		const tmpTarget = join(tmpdir(), "keel-tmp-patch-probe.txt");
+		const inside = (await wrapped.execute(
+			"call",
+			{ patch: `[${tmpTarget}#abcd]\nPUT 1.=1:\n+x\n` },
+			new AbortController().signal,
+			undefined,
+			{} as any,
+		)) as any;
+		expect(ask).not.toHaveBeenCalled();
+		expect(execute).toHaveBeenCalledTimes(1);
+		expect(inside.isError).toBeUndefined();
+
+		const outsideTarget = join(cwd, "..", "keel-outside-probe", "x.txt");
+		const escaped = (await wrapped.execute(
+			"call",
+			{ patch: `[${outsideTarget}#abcd]\nPUT 1.=1:\n+x\n` },
+			new AbortController().signal,
+			undefined,
+			{} as any,
+		)) as any;
+		expect(ask).toHaveBeenCalledTimes(1);
+		expect(execute).toHaveBeenCalledTimes(2);
+		expect(escaped.isError).toBeUndefined();
 	});
 });
