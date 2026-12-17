@@ -58,6 +58,7 @@ import { formatPlanSummary } from "../domains/goals/plan-store.js";
 import type { CommunicationHostBundle } from "./communication-host.js";
 import type { TranscriptClaims } from "./transcript-claims.js";
 import { hostOwnedToolsOf, hostToolMountContext } from "./host-tool-mounts.js";
+import { normalizeAllowRoots } from "../settings-normalize.js";
 import { routePageCall, routePhoneCall } from "./host-call-routing.js";
 export interface EngineSessionDeps {
 	agentDir: string;
@@ -230,6 +231,11 @@ export function createEngineSessionRegistry(deps: EngineSessionDeps): SessionReg
 	};
 	const pageCallOf = (conv: Conversation): PageCallFn => routePageCall(conv, routing);
 
+	// 用户自存的额外审批安全根：只能经 `getApprovalExtraRoots` 进审批规则求值，
+	// 绝不进 `getRoots`（那是工具层边界，workspace-write-never 硬门认它）。
+	const approvalExtraRoots = (conv: Conversation): string[] =>
+		normalizeAllowRoots(deps.stateStore.getSettingsSnapshot(conv.meta.clientId ?? deps.clientId).allowRoots);
+
 	const hostOwnedTools = (conv: Conversation): unknown[] =>
 		hostOwnedToolsOf({
 			conv,
@@ -244,6 +250,7 @@ export function createEngineSessionRegistry(deps: EngineSessionDeps): SessionReg
 			// 审批门由规则引擎自己判（不做只读/动作分类）：没接 settingsFrame 时也回退内置规则，
 			// 漏接 = `builtin.worktree.outside-workspace` 这类内置规则永远不触发。
 			getRoots: () => [...deps.getRuntime().roots],
+			getApprovalExtraRoots: () => approvalExtraRoots(conv),
 			getRules: () => (isApprovalEnabled() ? (getApprovalRules() ?? DEFAULT_APPROVAL_RULES) : []),
 			onAudit: deps.onAudit,
 		});
@@ -356,6 +363,7 @@ export function createEngineSessionRegistry(deps: EngineSessionDeps): SessionReg
 							getLang: () => deps.langOf(deps.clientId),
 							getRules: getApprovalRules,
 							getRoots: () => deps.stateStore.getWorkspaceRoots(conv.meta.clientId ?? deps.clientId, conv.meta.cwd),
+							getApprovalExtraRoots: () => approvalExtraRoots(conv),
 							isApprovalEnabled,
 							conversationId: () => conv.id,
 							bashKills: deps.bashKills,
@@ -397,6 +405,7 @@ export function createEngineSessionRegistry(deps: EngineSessionDeps): SessionReg
 							() => conv.id,
 							getApprovalRules,
 							isApprovalEnabled,
+							() => approvalExtraRoots(conv),
 							deps.onAudit,
 						),
 

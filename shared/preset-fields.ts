@@ -1,45 +1,5 @@
 import { resolveEnabledAgentTools } from "./tool-catalog.js";
 
-export const PRESET_EXCLUDED_KEYS = [
-	"_promptPluginDevConfigured",
-	"nativeCliInheritModel",
-	"internalMcpEnabled",
-	"quickAskEnabled",
-	"quickAskModel",
-	"quickAskThinking",
-	"quickAskSystemPrompt",
-	"quickAskExplainPrompt",
-	"quickAskTranslateModel",
-	"quickAskTranslateEnabled",
-	"quickAskTranslateTarget",
-	"quickAskTranslateStyle",
-	"quickAskTranslatePrompt",
-	"quickAskReferenceMenus",
-	"quickAskConversationScope",
-	"quickAskFolderScope",
-
-	"bgTaskWakeMode",
-
-	"composerCompleteEnabled",
-	"composerCompleteModel",
-	"composerCompleteMinChars",
-	"composerCompleteAutoContinue",
-	"composerCompletePrompt",
-	"composerCompleteReference",
-	"composerCompleteContextScope",
-	"composerCompleteWorkspaceContext",
-	"pasteLongTextThreshold",
-
-	"botDraftModel",
-	"botDraftThinking",
-
-	"trustedReadOnlyTools",
-	"trustedReadOnlyPlugins",
-
-	"toolBridgeByEngine",
-] as const;
-export type PresetExcludedKey = (typeof PRESET_EXCLUDED_KEYS)[number];
-
 export const PRESET_GROUP_ORDER = ["prompt", "tools", "terminal", "skills", "ai", "ui", "engine"] as const;
 export type PresetFieldGroup = (typeof PRESET_GROUP_ORDER)[number];
 

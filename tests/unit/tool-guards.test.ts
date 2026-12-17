@@ -1,4 +1,5 @@
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { ToolDefinition } from "@earendil-works/pi-coding-agent";
@@ -359,5 +360,177 @@ describe("implicit os.tmpdir() approval root", () => {
 		expect(ask).toHaveBeenCalledTimes(1);
 		expect(execute).toHaveBeenCalledTimes(2);
 		expect(escaped.isError).toBeUndefined();
+	});
+});
+
+describe("allowRoots (approval-only roots) never widen the workspace-write-never boundary", () => {
+	let root: string;
+	let workspace: string;
+	let allowRoot: string;
+	beforeEach(() => {
+		root = mkdtempSync(join(tmpdir(), "pi-approval-roots-"));
+		workspace = join(root, "workspace");
+		allowRoot = join(root, "allow-root");
+		mkdirSync(workspace, { recursive: true });
+		mkdirSync(allowRoot, { recursive: true });
+	});
+	afterEach(() => {
+		rmSync(root, { recursive: true, force: true });
+	});
+
+	const outsideRuleFor = (tools: string[]): ApprovalRule => ({
+		id: "test.outside",
+		enabled: true,
+		tools,
+		field: "path",
+		match: "outside_workspace",
+		value: "",
+		action: "ask",
+		label: "Outside workspace",
+	});
+
+	it("write wrapper: workspace-write-never still denies writes under an approval-only root", async () => {
+		const ask = vi.fn<AskApprovalFn>(async () => ({ decision: "approve" }));
+		const { tool, execute } = base("write");
+		const wrapped = wrapWriteToolWithPermission(
+			workspace,
+			() => "workspace-write-never",
+			() => [workspace],
+			() => "en",
+			ask,
+			() => "conv",
+			() => [outsideRuleFor(["write"])],
+			tool,
+			undefined,
+			() => [allowRoot],
+		);
+		const res = (await wrapped.execute(
+			"call",
+			{ path: join(allowRoot, "x.txt"), content: "x" },
+			new AbortController().signal,
+			undefined,
+			{} as any,
+		)) as any;
+		expect(res.isError).toBe(true);
+		expect(res.content[0].text).toContain("workspace-write-never");
+		expect(ask).not.toHaveBeenCalled();
+		expect(execute).not.toHaveBeenCalled();
+	});
+
+	it("write wrapper: approval feed sees the approval-only root (no ask), and still asks outside it", async () => {
+		const ask = vi.fn<AskApprovalFn>(async () => ({ decision: "approve" }));
+		const { tool, execute } = base("write");
+		const wrapped = wrapWriteToolWithPermission(
+			workspace,
+			() => "danger-full-access",
+			() => [workspace],
+			() => "en",
+			ask,
+			() => "conv",
+			() => [outsideRuleFor(["write"])],
+			tool,
+			undefined,
+			() => [allowRoot],
+		);
+		const covered = (await wrapped.execute(
+			"call",
+			{ path: join(allowRoot, "covered.txt"), content: "x" },
+			new AbortController().signal,
+			undefined,
+			{} as any,
+		)) as any;
+		expect(ask).not.toHaveBeenCalled();
+		expect(execute).toHaveBeenCalledTimes(1);
+		expect(covered.isError).toBeUndefined();
+
+		const outsideTarget = join(cwd, "..", "keel-outside-probe", "x.txt");
+		const uncovered = (await wrapped.execute(
+			"call",
+			{ path: outsideTarget, content: "x" },
+			new AbortController().signal,
+			undefined,
+			{} as any,
+		)) as any;
+		expect(ask).toHaveBeenCalledTimes(1);
+		expect(execute).toHaveBeenCalledTimes(2);
+		expect(uncovered.isError).toBeUndefined();
+	});
+
+	it("patch wrapper: workspace-write-never still denies patches under an approval-only root, default path skips ask", async () => {
+		const ask = vi.fn<AskApprovalFn>(async () => ({ decision: "approve" }));
+		const { tool, execute } = base("patch");
+		const target = join(allowRoot, "covered.txt");
+		const hard = wrapPatchToolWithPermission(
+			tool,
+			workspace,
+			() => "workspace-write-never",
+			() => [workspace],
+			() => "en",
+			ask,
+			() => "conv",
+			() => [outsideRuleFor(["patch"])],
+			undefined,
+			() => [allowRoot],
+		);
+		const denied = (await hard.execute(
+			"call",
+			{ patch: `[${target}#abcd]\nPUT 1.=1:\n+x\n` },
+			new AbortController().signal,
+			undefined,
+			{} as any,
+		)) as any;
+		expect(denied.isError).toBe(true);
+		expect(denied.content[0].text).toContain("workspace-write-never");
+		expect(ask).not.toHaveBeenCalled();
+		expect(execute).not.toHaveBeenCalled();
+
+		const ask2 = vi.fn<AskApprovalFn>(async () => ({ decision: "approve" }));
+		const { tool: tool2, execute: execute2 } = base("patch");
+		const soft = wrapPatchToolWithPermission(
+			tool2,
+			workspace,
+			() => "danger-full-access",
+			() => [workspace],
+			() => "en",
+			ask2,
+			() => "conv",
+			() => [outsideRuleFor(["patch"])],
+			undefined,
+			() => [allowRoot],
+		);
+		const res = (await soft.execute(
+			"call",
+			{ patch: `[${target}#abcd]\nPUT 1.=1:\n+x\n` },
+			new AbortController().signal,
+			undefined,
+			{} as any,
+		)) as any;
+		expect(ask2).not.toHaveBeenCalled();
+		expect(execute2).toHaveBeenCalledTimes(1);
+		expect(res.isError).toBeUndefined();
+	});
+
+	it("withApprovalGate: approval-only roots reach the rule feed without widening anything else", async () => {
+		const ask = vi.fn<AskApprovalFn>(async () => ({ decision: "approve" }));
+		const { tool, execute } = base("write");
+		const wrapped = withApprovalGate(tool, {
+			cwd: () => workspace,
+			getRoots: () => [workspace],
+			getApprovalExtraRoots: () => [allowRoot],
+			getRules: () => [outsideRuleFor(["write"])],
+			getLang: () => "en",
+			askApproval: ask,
+			conversationId: () => "conv",
+		});
+		const res = (await wrapped.execute(
+			"call",
+			{ path: join(allowRoot, "covered.txt"), content: "x" },
+			new AbortController().signal,
+			undefined,
+			{} as any,
+		)) as any;
+		expect(ask).not.toHaveBeenCalled();
+		expect(execute).toHaveBeenCalledTimes(1);
+		expect(res.isError).toBeUndefined();
 	});
 });
