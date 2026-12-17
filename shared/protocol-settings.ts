@@ -291,6 +291,8 @@ export interface UiSettingsState {
 	toolApprovalEnabled: boolean;
 	approvalPolicy: UiApprovalPolicyState;
 	approvalRules: UiApprovalRule[];
+	/** 用户自存的额外审批安全根（绝对路径）：只进审批规则求值，不进工具层写入边界。 */
+	allowRoots?: string[];
 	parallelReminderEnabled: boolean;
 	goalModeEnabled: boolean;
 	thinkingWrap: boolean;
