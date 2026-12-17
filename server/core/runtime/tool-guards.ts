@@ -138,6 +138,8 @@ export function withApprovalGate(
 		conversationId?: () => string | undefined;
 		askApproval?: AskApprovalFn;
 		onAudit?: ToolAuditRecordFn;
+		/** 只进审批规则求值的额外根（用户自存 allowRoots）；不参与任何工具层硬边界。 */
+		getApprovalExtraRoots?: () => string[];
 	},
 ): ToolDefinition {
 	if ((def as unknown as Record<symbol, unknown>)[APPROVAL_GUARDED]) {
@@ -151,7 +153,11 @@ export function withApprovalGate(
 			const lang = opts.getLang();
 			const conversationId = opts.conversationId?.();
 			const cwd = opts.cwd();
-			const roots = [...implicitApprovalRoots(), ...(opts.getRoots?.() ?? [])];
+			const roots = [
+				...implicitApprovalRoots(),
+				...(opts.getRoots?.() ?? []),
+				...(opts.getApprovalExtraRoots?.() ?? []),
+			];
 			const rules = opts.getRules?.();
 
 			const danger = checkDangerousToolCall(def.name, params, cwd, roots, rules);
@@ -266,6 +272,8 @@ export function withToolGuard(
 		getRules?: () => ApprovalRule[] | undefined;
 		isApprovalEnabled?: () => boolean;
 		onAudit?: ToolAuditRecordFn;
+		/** 只进审批规则求值的额外根（用户自存 allowRoots）；不参与任何工具层硬边界。 */
+		getApprovalExtraRoots?: () => string[];
 	},
 ): ToolDefinition {
 	const guard = opts.guard;
@@ -300,7 +308,7 @@ export function withToolGuard(
 					toolName,
 					params,
 					opts.cwd,
-					[...implicitApprovalRoots(), ...(opts.getRoots?.() ?? [])],
+					[...implicitApprovalRoots(), ...(opts.getRoots?.() ?? []), ...(opts.getApprovalExtraRoots?.() ?? [])],
 					opts.getRules?.(),
 				);
 				if (danger.denied) {
@@ -455,6 +463,8 @@ export function wrapWriteToolWithPermission(
 	getRules?: () => ApprovalRule[],
 	base?: AnyToolDefinition,
 	remoteOpsOf?: RemoteSdkOperationsFactory, // 远程工作区的 SSH/SFTP 操作归宿主；缺省走本地
+	/** 只进审批规则求值的额外根（用户自存 allowRoots）；`workspace-write-never` 硬门不认它。 */
+	getApprovalExtraRoots?: () => string[],
 ): ToolDefinition {
 	const effectiveBase: AnyToolDefinition =
 		base ??
@@ -509,7 +519,7 @@ export function wrapWriteToolWithPermission(
 					"write",
 					params,
 					cwd,
-					[...implicitApprovalRoots(), ...getRoots()],
+					[...implicitApprovalRoots(), ...getRoots(), ...(getApprovalExtraRoots?.() ?? [])],
 					getRules?.(),
 				);
 				if (danger.denied) {
@@ -604,6 +614,8 @@ export function wrapEditToolWithPermission(
 	getRules?: () => ApprovalRule[],
 	base?: AnyToolDefinition,
 	remoteOpsOf?: RemoteSdkOperationsFactory,
+	/** 只进审批规则求值的额外根（用户自存 allowRoots）；`workspace-write-never` 硬门不认它。 */
+	getApprovalExtraRoots?: () => string[],
 ): ToolDefinition {
 	const effectiveBase: AnyToolDefinition =
 		base ??
@@ -658,7 +670,7 @@ export function wrapEditToolWithPermission(
 					"edit",
 					params,
 					cwd,
-					[...implicitApprovalRoots(), ...getRoots()],
+					[...implicitApprovalRoots(), ...getRoots(), ...(getApprovalExtraRoots?.() ?? [])],
 					getRules?.(),
 				);
 				if (danger.denied) {
@@ -753,6 +765,8 @@ export function wrapPatchToolWithPermission(
 	getConversationId?: () => string | undefined,
 	getRules?: () => ApprovalRule[] | undefined,
 	isApprovalEnabled?: () => boolean,
+	/** 只进审批规则求值的额外根（用户自存 allowRoots）；`workspace-write-never` 硬门不认它。 */
+	getApprovalExtraRoots?: () => string[],
 	onAudit?: ToolAuditRecordFn,
 ): ToolDefinition {
 	return {
@@ -827,7 +841,7 @@ export function wrapPatchToolWithPermission(
 						"patch",
 						synth,
 						cwd,
-						[...implicitApprovalRoots(), ...getRoots()],
+						[...implicitApprovalRoots(), ...getRoots(), ...(getApprovalExtraRoots?.() ?? [])],
 						getRules?.(),
 					);
 					if (danger.denied) {
