@@ -1,3 +1,4 @@
+import { isAbsolute } from "node:path";
 import type { QueueMode } from "../../../shared/protocol.js";
 
 export type BgTaskWakeMode = "failures" | "batch" | "never";
@@ -72,6 +73,22 @@ export function normalizeDisabledPluginTools(v: unknown): string[] {
 		if (!name || name.length > 128 || out.includes(name)) continue;
 		out.push(name);
 		if (out.length >= 256) break;
+	}
+	return out;
+}
+
+export const MAX_ALLOW_ROOTS = 32;
+
+/** 额外审批安全根名单：只留去空白后的绝对路径，去重、截断到 `MAX_ALLOW_ROOTS` 条；畸形项静默丢弃。 */
+export function normalizeAllowRoots(v: unknown): string[] {
+	if (!Array.isArray(v)) return [];
+	const out: string[] = [];
+	for (const x of v) {
+		if (typeof x !== "string") continue;
+		const p = x.trim();
+		if (!p || !isAbsolute(p) || out.includes(p)) continue;
+		out.push(p);
+		if (out.length >= MAX_ALLOW_ROOTS) break;
 	}
 	return out;
 }

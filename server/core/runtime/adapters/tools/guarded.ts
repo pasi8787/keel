@@ -27,6 +27,8 @@ export interface GuardedToolOptions {
 	getLang: () => ServerLang;
 	askApproval: AskApprovalFn;
 	getRoots?: () => string[];
+	/** 只进审批规则求值的额外根（用户自存 allowRoots）；不构成工具层边界。 */
+	getApprovalExtraRoots?: () => string[];
 	/** 审批决策审计（#722）：宿主注入的单源写者；缺省 = 不落审计。 */
 	onAudit?: ToolAuditRecordFn;
 	getRules?: () => ApprovalRule[] | undefined;
@@ -294,6 +296,7 @@ export function createGuardedBuiltinTools(
 		getLang: options.getLang,
 		cwd: options.cwd,
 		getRoots: options.getRoots,
+		getApprovalExtraRoots: options.getApprovalExtraRoots,
 		getRules: options.getRules,
 		isApprovalEnabled: options.isApprovalEnabled,
 		askApproval: options.askApproval,

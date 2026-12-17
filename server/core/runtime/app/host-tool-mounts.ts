@@ -35,6 +35,8 @@ export interface HostToolMounts {
 	getRoots?: () => string[];
 	/** 审批门：审批规则（含内置规则；空数组 = 审批全局关闭）。 */
 	getRules?: () => ApprovalRule[];
+	/** 审批门：只参与规则求值的额外根（用户自存 allowRoots）；不构成工具层边界。 */
+	getApprovalExtraRoots?: () => string[];
 	/** 审批决策审计（#722）：宿主注入的单源写者；缺省 = 不落审计。 */
 	onAudit?: ToolAuditRecordFn;
 }
@@ -74,6 +76,7 @@ export function hostOwnedToolsOf(mounts: HostToolMounts): unknown[] {
 			getLang: mounts.lang,
 			conversationId: () => mounts.conv.id,
 			askApproval: mounts.askApproval,
+			getApprovalExtraRoots: mounts.getApprovalExtraRoots,
 			onAudit: mounts.onAudit,
 		}),
 	);
