@@ -364,6 +364,7 @@ export function createEngineSessionRegistry(deps: EngineSessionDeps): SessionReg
 							...(deps.remoteOpsOf ? { remoteOpsOf: deps.remoteOpsOf } : {}),
 							getLang: () => deps.langOf(deps.clientId),
 							getRules: getApprovalRules,
+							getRoots: () => deps.stateStore.getWorkspaceRoots(conv.meta.clientId ?? deps.clientId, conv.meta.cwd),
 							isApprovalEnabled,
 							conversationId: () => conv.id,
 							bashKills: deps.bashKills,

@@ -3,6 +3,7 @@ import {
 	createEditToolDefinition,
 	type ToolDefinition,
 } from "@earendil-works/pi-coding-agent";
+import { tmpdir } from "node:os";
 import { pick, type ServerLang } from "./i18n.js";
 import { planModeDenial, propagateToolReadOnlyMeta, type ReadOnlyCheckContext } from "./plan-mode.js";
 import { goalReviewDenial } from "./goal-review-gate.js";
@@ -122,6 +123,11 @@ export function withGoalReviewGate(
 
 export const APPROVAL_GUARDED = Symbol.for("pi.approvalGuarded");
 
+/** 隐式审批根：`os.tmpdir()`（随 `TMPDIR` 覆盖）默认视为已授权写入区，用户无需为临时目录添加审批规则。注意：隐式根只扩大审批规则求值的喂入（`checkDangerousToolCall` 的 feeder）；权限预设硬门（`workspace-write-never`、`isInsideWorkspaceRoots`）有意保持仅工作区且更严格——勿把 tmpdir 并入它们，/tmp 也非普遍放行。 */
+export function implicitApprovalRoots(): string[] {
+	return [tmpdir()];
+}
+
 export function withApprovalGate(
 	def: ToolDefinition,
 	opts: {
@@ -145,7 +151,7 @@ export function withApprovalGate(
 			const lang = opts.getLang();
 			const conversationId = opts.conversationId?.();
 			const cwd = opts.cwd();
-			const roots = opts.getRoots?.() ?? [];
+			const roots = [...implicitApprovalRoots(), ...(opts.getRoots?.() ?? [])];
 			const rules = opts.getRules?.();
 
 			const danger = checkDangerousToolCall(def.name, params, cwd, roots, rules);
@@ -290,7 +296,13 @@ export function withToolGuard(
 			const approvalEnabled = opts.isApprovalEnabled ? opts.isApprovalEnabled() : true;
 			let danger: ReturnType<typeof checkDangerousToolCall> | undefined;
 			if (approvalEnabled && opts.cwd && opts.askApproval) {
-				danger = checkDangerousToolCall(toolName, params, opts.cwd, opts.getRoots?.() ?? [], opts.getRules?.());
+				danger = checkDangerousToolCall(
+					toolName,
+					params,
+					opts.cwd,
+					[...implicitApprovalRoots(), ...(opts.getRoots?.() ?? [])],
+					opts.getRules?.(),
+				);
 				if (danger.denied) {
 					opts.onAudit?.({
 						conversationId,
@@ -493,7 +505,13 @@ export function wrapWriteToolWithPermission(
 			let effectiveParams = params;
 			let userEdited = false;
 			if (askApproval) {
-				const danger = checkDangerousToolCall("write", params, cwd, getRoots(), getRules?.());
+				const danger = checkDangerousToolCall(
+					"write",
+					params,
+					cwd,
+					[...implicitApprovalRoots(), ...getRoots()],
+					getRules?.(),
+				);
 				if (danger.denied) {
 					return {
 						content: [
@@ -636,7 +654,13 @@ export function wrapEditToolWithPermission(
 			let effectiveParams = params;
 			let userEdited = false;
 			if (askApproval) {
-				const danger = checkDangerousToolCall("edit", params, cwd, getRoots(), getRules?.());
+				const danger = checkDangerousToolCall(
+					"edit",
+					params,
+					cwd,
+					[...implicitApprovalRoots(), ...getRoots()],
+					getRules?.(),
+				);
 				if (danger.denied) {
 					return {
 						content: [
@@ -799,7 +823,13 @@ export function wrapPatchToolWithPermission(
 				let askedPath = "";
 				for (const p of targets) {
 					const synth = { ...(params as Record<string, unknown>), path: p };
-					const danger = checkDangerousToolCall("patch", synth, cwd, getRoots(), getRules?.());
+					const danger = checkDangerousToolCall(
+						"patch",
+						synth,
+						cwd,
+						[...implicitApprovalRoots(), ...getRoots()],
+						getRules?.(),
+					);
 					if (danger.denied) {
 						denied = danger;
 						break;
