@@ -16,6 +16,7 @@ import {
 	createDefaultKeelPlugins,
 	createSubagentPlugin,
 	createToolSearchPlugin,
+	isReadOnlyTool,
 	type ApprovalPluginOptions,
 	type AskUserPluginOptions,
 	type HostToolSource,
@@ -27,6 +28,7 @@ import {
 	type SubagentPluginOptions,
 } from "../../keel-engine/src/index.js";
 import { resolveToolShell } from "../bg-tasks/shell.js";
+import type { HostReadOnlyTrust } from "../readonly-bridge.js";
 
 export interface KeelProfileHooks {
 	/** `tool_search` 提升按需工具时回投会话。 */
@@ -60,6 +62,15 @@ export interface KeelProfileInput {
 	readonly remoteBackend?: PluginDef;
 	/** 沙盒工作区：同样整行替换执行载体（IO 受限 + exec 拒绝）。与 `remoteBackend` 互斥。 */
 	readonly sandboxBackend?: PluginDef;
+	/** 动作级只读判定（宿主单源，如 `worktree list`）：命中就跳过审批弹窗；第三参是设置快照里的信任名单，第四参是宿主侧工具声明。 */
+	readonly readOnlyCall?: (
+		toolName: string,
+		args: Record<string, unknown>,
+		trust?: HostReadOnlyTrust,
+		toolDef?: unknown,
+	) => boolean;
+	/** 按工具名取宿主侧工具声明（带 `readOnlyHint` / `pluginId` 只读元数据），供只读信任判定读插件信任。 */
+	readonly resolveToolDeclaration?: (toolName: string) => unknown;
 	readonly hooks: KeelProfileHooks;
 }
 
@@ -98,6 +109,12 @@ export function buildKeelProfile(input: KeelProfileInput): {
 				createApprovalPlugin({
 					decide: (call) => input.hooks.decideApproval(call),
 					...(input.hooks.predecideApproval ? { predecide: input.hooks.predecideApproval } : {}),
+					// 工具级只读走引擎单源 `isReadOnlyTool`（capabilities / readOnly 标记），
+					// 动作级（如 `worktree list`）由宿主单源判定；两者任一命中就不弹窗。
+					// predecide 在此之前：显式 deny 规则仍然拦得住只读动作（deny 优先不变）。
+					shouldGate: (call) =>
+						!isReadOnlyTool(call.tool) &&
+						!input.readOnlyCall?.(call.tool.name, call.args, undefined, input.resolveToolDeclaration?.(call.tool.name)),
 				}),
 				createAskUserPlugin({ ask: input.hooks.askUser }),
 			],

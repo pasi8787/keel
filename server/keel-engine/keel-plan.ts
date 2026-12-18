@@ -13,14 +13,16 @@ import {
 	createHostToolSource,
 	createPlanModeGate,
 	type DelegateModeGate,
+	type HostToolEntry,
 	type HostToolSource,
 	type PlanModeGate,
 	type PluginDef,
 	type ProfilePatch,
 } from "../../keel-engine/src/index.js";
-import { isInsideRoots } from "../path-boundary.js";
+import { implicitApprovalRoots, isInsideRoots } from "../path-boundary.js";
 import type { HostDelegatePolicy } from "../delegate-bridge.js";
 import type { HostPlanModePolicy } from "../plan-mode-bridge.js";
+import type { HostReadOnlyTrust } from "../readonly-bridge.js";
 import { CANCELLED, fromQuestionResult, toUiQuestions } from "./ask-user-bridge.js";
 import type { ApprovalBridge } from "./keel-approval-bridge.js";
 import { buildKeelProfile } from "./keel-profile.js";
@@ -56,8 +58,17 @@ export interface KeelPlanContext {
 	readonly hostTools: () => readonly InternalMcpToolDef[];
 	readonly externalTools?: (cwd: string) => readonly KeelExternalTool[];
 	readonly planModePolicy?: HostPlanModePolicy;
+	/** 计划模式的只读信任名单（现读驱动设置快照，与审批门禁第三参同源）；不传 = 计划模式只认静态名单。 */
+	readonly planModeTrust?: () => HostReadOnlyTrust | undefined;
 	readonly delegateModePolicy?: HostDelegatePolicy;
 	readonly approvalDecider?: (call: ToolCallContext) => ApprovalPreDecision;
+	/** 动作级只读判定（宿主单源，如 `worktree list`）：命中就跳过审批弹窗；第三参是设置快照里的信任名单，第四参是宿主侧工具声明。 */
+	readonly readOnlyCall?: (
+		toolName: string,
+		args: Record<string, unknown>,
+		trust?: HostReadOnlyTrust,
+		toolDef?: unknown,
+	) => boolean;
 	readonly approvals: ApprovalBridge;
 	readonly subagents: SubagentSinkBridge;
 	readonly leases: TranscriptLeaseRegistry;
@@ -74,17 +85,35 @@ export interface KeelPlan {
 	readonly hostToolSource: HostToolSource;
 	readonly planGate: PlanModeGate | null;
 	readonly delegateGate: DelegateModeGate | null;
+	/** 工具清单刷新后同步声明索引（`setInternalTools` 重同步等）：只读信任判定按名回取声明。 */
+	readonly noteToolEntries: (entries: readonly HostToolEntry[]) => void;
 }
 
 export function buildKeelPlan(ctx: KeelPlanContext): KeelPlan {
-	const hostToolSource = createHostToolSource(() =>
-		collectHostToolEntries({
+	// 声明索引（名 → 宿主侧声明）：引擎注册表里的 ToolDef 不带只读元数据，门禁只能按名回取带元数据的声明。
+	// 与条目收集同节奏刷新（host 启动 + `noteToolEntries`），避免判定读到旧声明。
+	const toolDeclarations = new Map<string, unknown>();
+	const noteToolEntries = (entries: readonly HostToolEntry[]): void => {
+		toolDeclarations.clear();
+		for (const entry of entries) toolDeclarations.set(entry.name, entry);
+	};
+	const hostToolSource = createHostToolSource(() => {
+		const entries = collectHostToolEntries({
 			external: ctx.externalTools?.(ctx.cwd) ?? [],
 			internal: ctx.hostTools(),
-		}),
-	);
+		});
+		noteToolEntries(entries);
+		return entries;
+	});
 	const planGate = ctx.planModePolicy
-		? createPlanModeGate({ denial: ({ toolName, args }) => ctx.planModePolicy!.denial(toolName, args) })
+		? createPlanModeGate({
+				// 与审批门禁同一条信任接线：信任名单现读设置快照，声明按名回取（插件 ID 信任要读 `readOnlyHint` / `pluginId`）。
+				denial: ({ toolName, args }) =>
+					ctx.planModePolicy!.denial(toolName, args, {
+						trust: ctx.planModeTrust?.(),
+						toolDef: toolDeclarations.get(toolName),
+					}),
+			})
 		: null;
 	const delegateGate = ctx.delegateModePolicy
 		? createDelegateModeGate({ denial: ({ toolName, args }) => ctx.delegateModePolicy!.denial(toolName, args) })
@@ -94,7 +123,8 @@ export function buildKeelPlan(ctx: KeelPlanContext): KeelPlan {
 		...(ctx.agentDir ? { agentDir: ctx.agentDir } : {}),
 		// 边界只认单源（`server/path-boundary.ts` → 「按 OS 顺序跟随链接」的 `isInsideRoots`）：
 		// 引擎只定义端口，宿主绑判定；`..` 与工作区内的链接指向区外都会在这里被拒。
-		pathGuard: (target) => isInsideRoots(target, [ctx.cwd]),
+		// 隐式 `/tmp` 根与 pi 侧同口径：临时目录是默认写入区，审批放行后写盘不该被边界再挡一刀。
+		pathGuard: (target) => isInsideRoots(target, [ctx.cwd, ...implicitApprovalRoots()]),
 		...(ctx.remote ? { remoteBackend: createRemoteBackendPlugin(ctx.remote) } : {}),
 		...(ctx.sandboxRoot && !ctx.remote
 			? {
@@ -108,6 +138,12 @@ export function buildKeelPlan(ctx: KeelPlanContext): KeelPlan {
 		planGate,
 		delegateGate,
 		hostToolSource,
+		...(ctx.readOnlyCall
+			? {
+					readOnlyCall: ctx.readOnlyCall,
+					resolveToolDeclaration: (toolName: string) => toolDeclarations.get(toolName),
+				}
+			: {}),
 		hooks: {
 			onPromoteTools: (_sessionId, names) => {
 				ctx.session()?.promoteTools(names);
@@ -131,5 +167,5 @@ export function buildKeelPlan(ctx: KeelPlanContext): KeelPlan {
 			},
 		},
 	});
-	return { base, patches, hostToolSource, planGate, delegateGate };
+	return { base, patches, hostToolSource, planGate, delegateGate, noteToolEntries };
 }
