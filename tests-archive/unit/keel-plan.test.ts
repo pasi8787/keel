@@ -4,8 +4,12 @@
  * 为什么值得守：计划是 host 启动与"host 未起时的能力面"共用的同一份；工具源漏掉一条来路，
  * 症状是"插件工具在首轮可用、第二轮消失"；门禁无条件创建，症状是"宿主没配策略却拦住写操作"。
  */
+import { rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { PluginHost } from "../../keel-engine/src/index.js";
+import { makeTestTmpDir } from "../helpers/tmp.js";
 import { buildKeelPlan } from "../../server/keel-engine/keel-plan.js";
 import { startKeelEngine } from "../../server/keel-engine/keel-engine.js";
 import { collectHostToolEntries } from "../../server/keel-engine/keel-host-tools.js";
@@ -120,5 +124,41 @@ describe("keel plan", () => {
 		const ids = dump.plugins.map((row) => row.id);
 		expect(ids).not.toContain("plugin-plan-gate");
 		await host.dispose();
+	});
+
+	it("keeps the implicit /tmp root writable while still blocking escapes", async () => {
+		// 与 pi 侧同口径：`os.tmpdir()` 是隐式审批根，审批放行后的 /tmp 写盘不该再被边界挡一刀；
+		// 但 cwd + /tmp 之外的逃逸仍然被拒（边界是单源 `isInsideRoots`，不是白名单字符串）。
+		const cwd = await makeTestTmpDir("keel-plan-cwd");
+		try {
+			const { host } = await startKeelEngine(buildKeelPlan(baseCtx({ cwd })), quiet);
+			try {
+				const registry = host.get("tools");
+				const signal = new AbortController().signal;
+				const tmpTarget = join(tmpdir(), `keel-plan-probe-${process.pid}.txt`);
+				const ok = await registry.execute({
+					name: "write",
+					callId: "t1",
+					args: { path: tmpTarget, content: "x" },
+					sessionId: "s1",
+					signal,
+				});
+				expect(ok.isError).toBeFalsy();
+				rmSync(tmpTarget, { force: true });
+
+				const escape = await registry.execute({
+					name: "write",
+					callId: "t2",
+					args: { path: join(tmpdir(), "..", `keel-plan-escape-${process.pid}`), content: "x" },
+					sessionId: "s1",
+					signal,
+				});
+				expect(escape.isError).toBe(true);
+			} finally {
+				await host.dispose();
+			}
+		} finally {
+			rmSync(cwd, { recursive: true, force: true });
+		}
 	});
 });
