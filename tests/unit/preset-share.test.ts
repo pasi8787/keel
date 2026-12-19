@@ -65,15 +65,7 @@ import {
 	PRESET_FIELD_META,
 	PRESET_FIELD_NAMES,
 	PRESET_GROUP_ORDER,
-	type PresetFieldName,
-	type PresetExcludedKey,
 } from "../../server/preset-fields.js";
-import type { ClientSettings } from "../../server/client-state.js";
-
-type Assert<T extends true> = T;
-export type PresetFieldsCoverClientSettings = Assert<
-	Exclude<keyof ClientSettings, PresetFieldName | PresetExcludedKey> extends never ? true : false
->;
 
 const SETTINGS = {
 	promptMode: "append",

@@ -81,7 +81,9 @@ import { createGroupRouterModelDirectory } from "./group-router-models.js";
 import { createCoreModelAdmin } from "./core-model-adapter.js";
 import { createCoreSettingsAdapter } from "./core-settings-adapter.js";
 import { createApprovalRuleDecider } from "./approval-rule-decider.js";
+import { hostReadOnlyCall } from "./readonly-bridge.js";
 import { ApprovalRulesStore } from "./core/runtime/approval-rules.js";
+import { ApprovalAuditLogger } from "./core/runtime/approval-audit.js";
 import { MarkerService } from "./marker-service.js";
 import { createCoreSlashCommands } from "./core-commands-adapter.js";
 import { createCoreAttachments } from "./core-attachments-adapter.js";
@@ -295,6 +297,8 @@ try {
 	console.warn(`[data] 无法创建数据目录 ${DATA_DIR}: ${(err as Error).message}`);
 }
 const sharedStateStore = new ClientStateStore(join(DATA_DIR, "client-state.json"));
+// 审批审计日志单实例：内置/宿主两条闸路共用这一份，seq 与轮转状态不分裂。
+const approvalAudit = new ApprovalAuditLogger(DATA_DIR);
 const pendingCheckpointStore = createPendingCheckpointStore();
 /**
  * 审批规则库（单例）：设置页（pi 与 keel 共用一份规则表）与 keel 的规则先判都读它。
@@ -2258,14 +2262,19 @@ function ensureEngine(engine: EngineId): EngineService {
 		if (!keelServiceInstance) {
 			keelServiceInstance = new KeelAgentService({
 				// 审批规则库：与设置页共用同一个 store（同一份规则，两处不会各读各的）。
-				approvalDecider: (() => {
+				// 服务级只给规则表来源；评测器由驱动按「本对话 cwd + 隐式 /tmp 根 + 用户 allowRoots」
+				// 现场构建（cwd 随对话切换、allowRoots 随设置推送，服务级快照都对不上）。
+				createApprovalDecider: (env) => {
 					const decide = createApprovalRuleDecider({
 						rules: () => sharedApprovalRules.list(),
-						cwd: () => CWD,
+						cwd: env.cwd,
+						approvalExtraRoots: env.approvalExtraRoots,
 					});
 					// 引擎给的是 ToolCallContext（工具定义 + 参数），适配器只吃名字 / 参数 / 能力。
 					return (call) => decide({ toolName: call.tool.name, args: call.args, capabilities: call.tool.capabilities });
-				})(),
+				},
+				// 动作级只读单源（如 `worktree list`）：命中就不弹审批窗。
+				readOnlyCall: hostReadOnlyCall,
 				cwd: CWD,
 				dataDir: DATA_DIR,
 				agentDir: getAgentDir(),
@@ -2351,6 +2360,8 @@ function ensureEngine(engine: EngineId): EngineService {
 			onClientAdopted: (oldId, newId) => backgroundTasks.rebindClient(oldId, newId),
 			// 设置/项目/模型记忆的唯一写者：进程里共用这一份（两套实例写同一个文件会互相覆盖）。
 			stateStore: sharedStateStore,
+			// 审批决策审计（#722）：全进程唯一写者，两条闸路共用这一份。
+			onAudit: (entry) => approvalAudit.record(entry),
 			modelAdmin: (sinks) =>
 				createCoreModelAdmin({
 					agentDir: getAgentDir(),

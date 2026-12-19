@@ -283,6 +283,8 @@ export function assembleClient(ctx: ClientAssemblyContext): {
 		pluginTools: ctx.pluginTools,
 		pluginToolFilter: (cid, conv) => ctx.pluginToolFilter(cid, conv),
 		toolGuard: () => ctx.toolGuard,
+		// 审批决策审计（#722）：宿主单源实例透传给两条闸路。
+		onAudit: options.onAudit,
 		remoteOpsOf: options.remoteOpsOf,
 		langOf: (cid) => ctx.langOf(cid),
 		// LSP：诊断查询与 `lsp` 工具定义都从宿主叶子进来（内核不 spawn 语言服务器）。

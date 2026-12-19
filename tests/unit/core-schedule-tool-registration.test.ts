@@ -3,6 +3,7 @@ import { join } from "node:path";
 import { describe, expect, it, vi } from "vitest";
 import { createEngineSessionRegistry } from "../../server/core/runtime/app/engine-sessions.js";
 import { PluginToolsBinder } from "../../server/core/runtime/app/plugin-tools-binder.js";
+import { APPROVAL_GUARDED } from "../../server/tool-guards.js";
 
 /**
  * 定义归宿主的工具（`schedule` / `present_files` / `skill`）在标准引擎里的注册面。
@@ -191,6 +192,11 @@ describe("宿主工具注册（schedule / present_files / skill）", () => {
 		expect(typeof (phone.mock.calls[0] as unknown as [any, any])[1]).toBe("function");
 		// 沙盒审批口也随上下文递进去（写回 / 销毁要问用户）。
 		expect(typeof (sandbox.mock.calls[0] as unknown as [any])[0].askApproval).toBe("function");
+		// 工作树工具带审批门：内置规则 `builtin.worktree.outside-workspace` 靠这道门才生效。
+		const worktreeTool = (r as unknown as { options: { customToolsFor: (c: any) => Array<any> } }).options
+			.customToolsFor(userConv)
+			.find((t) => t.name === "worktree");
+		expect((worktreeTool as any)[APPROVAL_GUARDED]).toBe(true);
 		// 子代理 / Bot 私聊不注册：它们不是稳定的「把工作区切到哪 / 把哪台手机交给谁」的地址。
 		const sub = names(r, { id: "s1", meta: { kind: "subagent", cwd: "/tmp/work", clientId: "c1" } });
 		expect(sub).not.toContain("worktree");
@@ -200,6 +206,33 @@ describe("宿主工具注册（schedule / present_files / skill）", () => {
 		const bot = names(r, { id: "b1", meta: { kind: "bot", botId: "bot-1", cwd: "/tmp/work", clientId: "c1" } });
 		expect(bot).not.toContain("worktree");
 		expect(bot).not.toContain("phone");
+	});
+
+	it("工作树审批门接着审批队列：切到工作区外 → 先问再执行", async () => {
+		const requests: Array<Record<string, unknown>> = [];
+		const approvalWaiter = {
+			request: vi.fn(async (req: Record<string, unknown>) => {
+				requests.push(req);
+				return { decision: "approve" } as const;
+			}),
+		};
+		const execute = vi.fn(async () => ({ content: [{ type: "text", text: "switched" }] }));
+		const worktree = vi.fn(() => ({ name: "worktree", execute }));
+		const r = createEngineSessionRegistry({
+			...(baseDeps() as any),
+			hostTools: { worktree } as any,
+			approvalWaiter: approvalWaiter as any,
+		});
+		const tools = (r as unknown as { options: { customToolsFor: (c: any) => Array<any> } }).options.customToolsFor(
+			userConv,
+		);
+		const tool = tools.find((t) => t.name === "worktree");
+		expect(tool).toBeDefined();
+		await tool.execute("c1", { action: "switch", path: "/outside-workspace" }, undefined, undefined, {});
+		expect(requests).toHaveLength(1);
+		expect(requests[0]!.toolName).toBe("worktree");
+		expect(String(requests[0]!.reason)).toContain("工作区之外");
+		expect(execute).toHaveBeenCalledTimes(1);
 	});
 
 	it("组合根真的把工作树 / 沙盒 / MCP / 手机端口接上了", () => {

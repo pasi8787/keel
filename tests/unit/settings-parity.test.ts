@@ -30,6 +30,7 @@ describe("settings single-source parity", () => {
 			followUpMode: "all",
 			disabledMarkers: ["m1"],
 			quickPhrasesSeeded: true,
+			allowRoots: ["/data/scratch"],
 		};
 		const picked = pickSetSettingsPayload(raw);
 		expect(picked).toEqual({
@@ -42,6 +43,7 @@ describe("settings single-source parity", () => {
 			followUpMode: "all",
 			disabledMarkers: ["m1"],
 			quickPhrasesSeeded: true,
+			allowRoots: ["/data/scratch"],
 		});
 		expect(picked).not.toHaveProperty("type");
 		expect(picked).not.toHaveProperty("unknownGarbage");
@@ -90,5 +92,19 @@ describe("settings single-source parity", () => {
 		expect(res.after.retryMaxAttempts).toBe(9);
 		expect(res.after.autoCompactionInstructions).toBe("keep summary short");
 		expect(res.after.reviewDisabledSkills).toEqual(["skill-a"]);
+	});
+
+	it("commitSettingsPatch normalizes allowRoots and later patches keep it", () => {
+		const dir = mkdtempSync(join(tmpdir(), "pi-settings-parity-"));
+		tempDirs.push(dir);
+		const store = new ClientStateStore(join(dir, "client-state.json"));
+
+		const res = commitSettingsPatch(store, "c1", {
+			allowRoots: ["/data/scratch", "/data/scratch", "  /data/other  ", "", "relative/path", 42] as unknown as string[],
+		});
+		expect(res.after.allowRoots).toEqual(["/data/scratch", "/data/other"]);
+
+		const res2 = commitSettingsPatch(store, "c1", { readDirEnabled: false });
+		expect(res2.after.allowRoots).toEqual(["/data/scratch", "/data/other"]);
 	});
 });

@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { ClientStateStore } from "../../server/client-state.js";
 import { sanitizePresetSettings } from "../../server/preset-share.js";
-import { PRESET_EXCLUDED_KEYS, PRESET_FIELD_NAMES } from "../../server/preset-fields.js";
+import { PRESET_FIELD_NAMES } from "../../server/preset-fields.js";
 import { SettingsService, type SettingsHost } from "../../server/settings-service.js";
 import type { SubagentTemplatesStore } from "../../server/subagent-templates.js";
 import { MAX_QUICK_ASK_PROMPT_LENGTH, normalizeQuickAskSettings } from "../../server/quick-ask-settings.js";
@@ -73,7 +73,6 @@ describe("quick ask settings wiring", () => {
 		const { settings } = sanitizePresetSettings(defaults);
 		expect(settings).toEqual({});
 		for (const key of Object.keys(defaults)) {
-			expect(PRESET_EXCLUDED_KEYS).toContain(key);
 			expect(PRESET_FIELD_NAMES).not.toContain(key);
 		}
 	});

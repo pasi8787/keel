@@ -16,7 +16,9 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createModels, fauxAssistantMessage, fauxProvider, fauxToolCall } from "@earendil-works/pi-ai";
 import { PiAiTransport } from "../../keel-engine/src/index.js";
-import { KeelAgentDriver } from "../../server/keel-engine/index.js";
+import { KeelAgentDriver, type KeelExternalTool, type KeelRuntimeSettings } from "../../server/keel-engine/index.js";
+import { hostReadOnlyCall } from "../../server/readonly-bridge.js";
+import { hostPlanModePolicy, type HostPlanModePolicy } from "../../server/plan-mode-bridge.js";
 import type { AgentEventSink } from "../../server/universal/driver-base.js";
 import type { ApprovalRule } from "../../server/core/runtime/approval-rules.js";
 
@@ -54,6 +56,10 @@ async function runTurn(options: {
 	rules: ApprovalRule[];
 	toolCall: { name: string; args: Record<string, unknown>; id: string };
 	answer?: "approve" | "deny";
+	externalTools?: readonly KeelExternalTool[];
+	getSettings?: () => KeelRuntimeSettings;
+	planModePolicy?: HostPlanModePolicy;
+	planMode?: boolean;
 }) {
 	const { faux, transport } = fauxTransport();
 	faux.setResponses([
@@ -68,6 +74,11 @@ async function runTurn(options: {
 	const driver = new KeelAgentDriver(workspace, {
 		dataDir: workspace,
 		transport,
+		// 与生产同一接线：动作级只读判定走宿主单源，信任名单由驱动从设置快照注入。
+		readOnlyCall: hostReadOnlyCall,
+		...(options.planModePolicy ? { planModePolicy: options.planModePolicy } : {}),
+		...(options.externalTools?.length ? { getExternalTools: () => options.externalTools! } : {}),
+		...(options.getSettings ? { getSettings: options.getSettings } : {}),
 		approvalDecider: (call) => {
 			const rules = options.rules;
 			if (rules.length === 0) return null;
@@ -81,6 +92,7 @@ async function runTurn(options: {
 		},
 	});
 	await driver.setModel("faux-appr/m1");
+	if (options.planMode) driver.setPlanMode(true);
 
 	let prompts = 0;
 	const ends: Record<string, { output?: string; error?: string }> = {};
@@ -147,5 +159,144 @@ describe("engine conformance · approval end to end", () => {
 		});
 		// 只读工具连弹窗都不该有：判据来自 `isReadOnlyTool()`（能力），不是工具名白名单。
 		expect(prompts).toBe(0);
+	});
+
+	it("trusts a readOnlyHint plugin tool only via the settings snapshot list", async () => {
+		// 自报 readOnlyHint 的插件工具在引擎层不是只读（能力判定）；跳不跳弹窗取决于
+		// 设置快照里的信任名单——这正是 keel 上曾经断掉的接线。
+		const externalTools: readonly KeelExternalTool[] = [
+			{
+				pluginId: "demo-plugin",
+				name: "plugin_lookup",
+				description: "Demo plugin tool (self-declared readOnlyHint, untrusted by default)",
+				parameters: { type: "object", properties: {} },
+				readOnlyHint: true,
+				execute: async () => ({ output: "ok" }),
+			},
+		];
+		const toolCall = { name: "plugin_lookup", args: { q: "x" }, id: "p1" };
+		const trusted = await runTurn({
+			rules: [],
+			toolCall,
+			externalTools,
+			getSettings: () => ({ trustedReadOnlyTools: ["plugin_lookup"] }),
+		});
+		expect(trusted.prompts).toBe(0);
+		// 从名单里移除：弹窗再现——信任只来自名单，没有静态豁免。
+		const removed = await runTurn({ rules: [], toolCall, externalTools, getSettings: () => ({}) });
+		expect(removed.prompts).toBe(1);
+	});
+
+	it("trusts a readOnlyHint plugin tool via the trusted plugin ID list", async () => {
+		// 插件 ID 信任：工具自报 `readOnlyHint` 且用户信任其 `pluginId` → 不弹窗。
+		// 这正是 keel 上曾经断掉的接线：声明元数据要能穿过引擎注册表到达宿主只读判定。
+		const externalTools: readonly KeelExternalTool[] = [
+			{
+				pluginId: "demo-plugin",
+				name: "plugin_lookup",
+				description: "Demo plugin tool (self-declared readOnlyHint, untrusted by default)",
+				parameters: { type: "object", properties: {} },
+				readOnlyHint: true,
+				execute: async () => ({ output: "plugin-lookup-ok" }),
+			},
+		];
+		const toolCall = { name: "plugin_lookup", args: { q: "x" }, id: "p2" };
+		const trusted = await runTurn({
+			rules: [],
+			toolCall,
+			externalTools,
+			getSettings: () => ({ trustedReadOnlyPlugins: ["demo-plugin"] }),
+		});
+		expect(trusted.prompts).toBe(0);
+		// 静默拒绝只留 error、没有 output：结果必须真的带着 execute 的返回才算执行。
+		expect(trusted.ends.p2?.output).toContain("plugin-lookup-ok");
+		expect(trusted.ends.p2?.error).toBeUndefined();
+		// 同一份声明、插件不在信任名单里：照常弹窗——自报只读 ≠ 被信任。
+		const untrusted = await runTurn({ rules: [], toolCall, externalTools, getSettings: () => ({}) });
+		expect(untrusted.prompts).toBe(1);
+	});
+
+	it("never prompts for an MCP tool from a trustReadOnly server (declared readOnly reaches the keel read-only check)", async () => {
+		// MCP 服务器 `trustReadOnly: true` 时，桥接层（与 pi 路径同一 `adaptMcpTool`）在工具上
+		// 声明 `readOnly: true`；keel 只认这一声明，不依赖信任名单（MCP 工具没有 pluginId）。
+		const mcpTools: readonly KeelExternalTool[] = [
+			{
+				name: "mcp__demo__search",
+				label: "demo · search",
+				description: "Read-only search tool from a trusted MCP server",
+				namespace: { name: "mcp__demo" },
+				parameters: { type: "object", properties: {} },
+				readOnly: true,
+				execute: async () => ({ output: "ok" }),
+			},
+		];
+		const { prompts, ends } = await runTurn({
+			rules: [],
+			toolCall: { name: "mcp__demo__search", args: { q: "x" }, id: "m1" },
+			externalTools: mcpTools,
+			getSettings: () => ({}),
+			answer: "deny",
+		});
+		// 声明式只读免弹窗与设置快照无关；就算用户点了拒绝也轮不到弹窗。
+		expect(prompts).toBe(0);
+		expect(ends.m1?.error).toBeUndefined();
+		// 同一服务器未开 trustReadOnly（只剩自报提示、无声明）：照常弹窗。
+		const untrusted: readonly KeelExternalTool[] = [
+			{
+				name: "mcp__demo__search",
+				label: "demo · search",
+				description: "Self-declared read-only tool from an untrusted MCP server",
+				namespace: { name: "mcp__demo" },
+				parameters: { type: "object", properties: {} },
+				readOnlyHint: true,
+				execute: async () => ({ output: "ok" }),
+			},
+		];
+		const asked = await runTurn({
+			rules: [],
+			toolCall: { name: "mcp__demo__search", args: { q: "x" }, id: "m2" },
+			externalTools: untrusted,
+			getSettings: () => ({}),
+			answer: "approve",
+		});
+		expect(asked.prompts).toBe(1);
+	});
+
+	it("plan mode honors the trusted read-only list (trust reaches the plan gate, not just the approval gate)", async () => {
+		// 计划模式门禁曾只拿工具名去判定：受信任的只读工具被硬拒。接线修好后，
+		// 信任名单（设置快照）与工具声明要能穿过计划门禁，与审批门禁同一份接线。
+		const externalTools: readonly KeelExternalTool[] = [
+			{
+				pluginId: "demo-plugin",
+				name: "plugin_lookup",
+				description: "Demo plugin tool (self-declared readOnlyHint, untrusted by default)",
+				parameters: { type: "object", properties: {} },
+				readOnlyHint: true,
+				execute: async () => ({ output: "ok" }),
+			},
+		];
+		const toolCall = { name: "plugin_lookup", args: { q: "x" }, id: "p3" };
+		const trusted = await runTurn({
+			rules: [],
+			toolCall,
+			externalTools,
+			planModePolicy: hostPlanModePolicy,
+			planMode: true,
+			getSettings: () => ({ trustedReadOnlyTools: ["plugin_lookup"] }),
+		});
+		// 信任名单里的只读工具：计划模式不拒，审批也不弹窗——真执行。
+		expect(trusted.prompts).toBe(0);
+		expect(trusted.ends.p3?.error).toBeUndefined();
+		// 从名单里移除：计划门禁照常拒（计划门禁在审批之前，弹窗也不会出现）——信任只来自设置快照。
+		const untrusted = await runTurn({
+			rules: [],
+			toolCall,
+			externalTools,
+			planModePolicy: hostPlanModePolicy,
+			planMode: true,
+			getSettings: () => ({}),
+		});
+		expect(untrusted.ends.p3?.error).toContain("计划模式");
+		expect(untrusted.prompts).toBe(0);
 	});
 });

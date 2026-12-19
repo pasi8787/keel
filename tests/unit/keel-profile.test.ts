@@ -7,6 +7,9 @@
  */
 import { describe, expect, it } from "vitest";
 import { resolveProfile, type PluginDef } from "../../keel-engine/src/index.js";
+import { buildKeelPlan } from "../../server/keel-engine/keel-plan.js";
+import { createApprovalRuleDecider } from "../../server/approval-rule-decider.js";
+import { startKeelEngine } from "../../server/keel-engine/keel-engine.js";
 import { buildKeelProfile } from "../../server/keel-engine/keel-profile.js";
 import type { HostToolSource } from "../../keel-engine/src/index.js";
 
@@ -20,6 +23,28 @@ const gate = (id: string) => ({
 	setEnabled: () => {},
 	isEnabled: () => false,
 });
+
+/** 装配计划级上下文：工具源与审批口可注入，其余槽位全空。 */
+function baseCtx(overrides: Record<string, unknown> = {}) {
+	return {
+		cwd: process.cwd(),
+		hostTools: () => [],
+		approvals: { decide: () => "allow" as const, cancelAll() {} } as never,
+		subagents: { callbacks: () => ({}) } as never,
+		leases: { claim: () => null } as never,
+		session: () => null,
+		host: () => null,
+		model: () => null,
+		sink: () => null,
+		...overrides,
+	} as Parameters<typeof buildKeelPlan>[0];
+}
+
+const quietRuntime = {
+	planMode: false,
+	delegateMode: false,
+	slots: { soul: () => "", planMode: () => "", delegateMode: () => "" },
+};
 
 function build(overrides: Partial<Parameters<typeof buildKeelProfile>[0]> = {}) {
 	return buildKeelProfile({
@@ -74,6 +99,123 @@ describe("keel profile composition", () => {
 		expect(withHost).not.toContain("transport-pi-ai");
 		// 宿主自带 transport 时必须由调用方 preProvide，否则启动会报缺服务——这是有意的 fail-fast。
 		expect(rowIds(build())).toContain("transport-pi-ai");
+	});
+
+	it("skips the approval modal for read-only actions but still gates the rest", async () => {
+		// 动作级只读（宿主单源，如 `worktree list`）命中就不弹窗；其余动作照旧走人工审批。
+		// `worktree` 整行工具不是只读的（create/switch 会变更），工具级标记判不了，只能按动作。
+		const asked: string[] = [];
+		const plan = buildKeelPlan(
+			baseCtx({
+				hostTools: () => [
+					{
+						name: "worktree",
+						description: "d",
+						inputSchema: { type: "object" },
+						execute: async () => ({ output: "ok" }),
+					},
+				],
+				approvals: {
+					decide: (call: { tool: { name: string } }) => {
+						asked.push(call.tool.name);
+						return "allow" as const;
+					},
+					cancelAll() {},
+				} as never,
+				readOnlyCall: (name: string, args: Record<string, unknown>) => name === "worktree" && args.action === "list",
+			}),
+		);
+		const { host } = await startKeelEngine(plan, quietRuntime);
+		try {
+			const registry = host.get("tools");
+			const signal = new AbortController().signal;
+			await registry.execute({
+				name: "worktree",
+				callId: "a1",
+				args: { action: "list" },
+				sessionId: "s1",
+				signal,
+			});
+			expect(asked).toEqual([]);
+			await registry.execute({
+				name: "worktree",
+				callId: "a2",
+				args: { action: "create" },
+				sessionId: "s1",
+				signal,
+			});
+			expect(asked).toEqual(["worktree"]);
+		} finally {
+			await host.dispose();
+		}
+	});
+
+	it("explicit deny rule beats the read-only skip (predecide runs before shouldGate)", async () => {
+		// 不变量是二元的：只读豁免只决定「不弹窗问人」；显式 deny 规则同时命中时 predecide 先判——
+		// 调用被规则结论直接拒绝，不发审批请求，工具也不执行（deny 永远赢过只读跳过）。
+		const asked: string[] = [];
+		const executed: string[] = [];
+		const ruleDecider = createApprovalRuleDecider({
+			rules: () => [
+				{
+					id: "test.deny-worktree",
+					enabled: true,
+					tools: ["worktree"],
+					field: "params",
+					match: "contains",
+					value: "list",
+					action: "deny",
+					label: "阻断 worktree list",
+					reason: "测试规则：worktree list 一律阻断",
+					categoryId: "test.deny-worktree",
+				},
+			],
+			cwd: () => "/repo",
+		});
+		const plan = buildKeelPlan(
+			baseCtx({
+				hostTools: () => [
+					{
+						name: "worktree",
+						description: "d",
+						inputSchema: { type: "object" },
+						execute: async () => {
+							executed.push("worktree");
+							return { output: "ok" };
+						},
+					},
+				],
+				approvals: {
+					decide: (call: { tool: { name: string } }) => {
+						asked.push(call.tool.name);
+						return "allow" as const;
+					},
+					cancelAll() {},
+				} as never,
+				approvalDecider: (call: { tool: { name: string }; args: Record<string, unknown> }) =>
+					ruleDecider({ toolName: call.tool.name, args: call.args }),
+				readOnlyCall: (name: string, args: Record<string, unknown>) => name === "worktree" && args.action === "list",
+			}),
+		);
+		const { host } = await startKeelEngine(plan, quietRuntime);
+		try {
+			const registry = host.get("tools");
+			const signal = new AbortController().signal;
+			const result = await registry.execute({
+				name: "worktree",
+				callId: "d1",
+				args: { action: "list" },
+				sessionId: "s1",
+				signal,
+			});
+			expect(result.isError).toBe(true);
+			expect(String((result.content[0] as { text?: string }).text)).toContain("测试规则：worktree list 一律阻断");
+			// 拒绝来源是规则结论（而非人工/弹窗）：审批口没被问过，工具也没执行。
+			expect(asked).toEqual([]);
+			expect(executed).toEqual([]);
+		} finally {
+			await host.dispose();
+		}
 	});
 
 	it("installs mode gates only when the host supplies a policy", () => {

@@ -6,11 +6,15 @@
  * 也只在这里写一次，`engine-sessions` 只负责把上下文递进来——散在开会话那一段里
  * 就没人能一眼答「子代理为什么没有它」。
  */
+import type { ToolDefinition } from "@earendil-works/pi-coding-agent";
 import type { Conversation } from "../kernel/conversation/index.js";
 import type { LspPort } from "../contracts/lsp.js";
 import type { HostToolAskApproval, HostToolMountContext, HostToolPorts } from "../contracts/host-tools.js";
 import type { PageCallFn } from "../contracts/page.js";
 import type { PhoneCallFn } from "../contracts/phone.js";
+import type { ApprovalRule } from "../approval-rules.js";
+import type { ToolAuditRecordFn } from "../approval-audit.js";
+import { withApprovalGate } from "../tool-guards.js";
 
 export interface HostToolMounts {
 	conv: Conversation;
@@ -27,6 +31,14 @@ export interface HostToolMounts {
 	phoneCall?: PhoneCallFn;
 	/** 沙盒写回 / 销毁的审批口（内核审批队列）；缺省 = 宿主自己决定不弹。 */
 	askApproval?: HostToolAskApproval;
+	/** 审批门：工作区根（路径边界单源 `path-boundary`）；缺省空 = 只按对话 cwd 判。 */
+	getRoots?: () => string[];
+	/** 审批门：审批规则（含内置规则；空数组 = 审批全局关闭）。 */
+	getRules?: () => ApprovalRule[];
+	/** 审批门：只参与规则求值的额外根（用户自存 allowRoots）；不构成工具层边界。 */
+	getApprovalExtraRoots?: () => string[];
+	/** 审批决策审计（#722）：宿主注入的单源写者；缺省 = 不落审计。 */
+	onAudit?: ToolAuditRecordFn;
 }
 
 /**
@@ -55,6 +67,21 @@ export function hostToolMountContext(input: {
 
 /** 返回该对话应该挂上的宿主工具定义（数组元素走 `unknown`：形状由 SDK 保证）。 */
 export function hostOwnedToolsOf(mounts: HostToolMounts): unknown[] {
+	return hostOwnedToolDefs(mounts).map((tool) =>
+		withApprovalGate(tool as ToolDefinition, {
+			cwd: () => mounts.conv.meta.cwd,
+			getRoots: mounts.getRoots,
+			getRules: mounts.getRules,
+			getLang: mounts.lang,
+			conversationId: () => mounts.conv.id,
+			askApproval: mounts.askApproval,
+			getApprovalExtraRoots: mounts.getApprovalExtraRoots,
+			onAudit: mounts.onAudit,
+		}),
+	);
+}
+
+function hostOwnedToolDefs(mounts: HostToolMounts): unknown[] {
 	const { conv } = mounts;
 	const tools: unknown[] = [];
 

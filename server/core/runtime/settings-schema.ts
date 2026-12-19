@@ -60,6 +60,8 @@ export interface ClientSettings {
 	trustedReadOnlyTools?: string[];
 	/** 用户显式信任其 `readOnlyHint` 的插件/MCP ID。 */
 	trustedReadOnlyPlugins?: string[];
+	/** 额外审批安全根：名单内路径的写入免审批（仅审批侧消费，不改变工具层边界）。 */
+	allowRoots?: string[];
 	questionnaireEnabled: boolean;
 	questionPresentation?: "queue" | "all" | "manual";
 	toolApprovalPresentation?: "queue" | "all" | "manual";
@@ -320,6 +322,7 @@ export const DEFAULT_DARK_MINIMAL_SETTINGS: ClientSettings = Object.freeze({
 	codemodeMode: DEFAULT_CODEMODE_MODE,
 	codemodeInlineBudget: DEFAULT_CODEMODE_INLINE_BUDGET,
 	toolApprovalEnabled: true,
+	allowRoots: [],
 	questionnaireEnabled: true,
 	questionPresentation: "queue",
 	toolApprovalPresentation: "all",

@@ -13,6 +13,7 @@
  * 边界：只给结论，不问人不弹窗；没命中返回 `null`，视作"照常走人工审批"。
  */
 import { evaluateApprovalRules, type ApprovalRule } from "./core/runtime/approval-rules.js";
+import { implicitApprovalRoots } from "./core/runtime/tool-guards.js";
 
 export interface ApprovalRuleMatchInput {
 	readonly toolName: string;
@@ -26,6 +27,8 @@ export interface ApprovalRuleDeciderOptions {
 	readonly rules: () => readonly ApprovalRule[];
 	readonly cwd: () => string;
 	readonly workspaceRoots?: () => readonly string[];
+	/** 只进审批规则求值的额外根（用户自存 allowRoots）；与 pi 侧同一口径，不参与任何工具层边界。 */
+	readonly approvalExtraRoots?: () => readonly string[];
 }
 
 /**
@@ -37,7 +40,12 @@ export function createApprovalRuleDecider(options: ApprovalRuleDeciderOptions) {
 		const rules = [...options.rules()];
 		if (rules.length === 0) return null;
 		const cwd = options.cwd();
-		const roots = [...(options.workspaceRoots?.() ?? [])];
+		// 与 pi 侧 `checkDangerousToolCall` 同一装配序：隐式 /tmp 根 + 工作区根 + 用户自存根。
+		const roots = [
+			...implicitApprovalRoots(),
+			...(options.workspaceRoots?.() ?? []),
+			...(options.approvalExtraRoots?.() ?? []),
+		];
 		const caps = input.capabilities;
 		const evaluate = (table: ApprovalRule[]) =>
 			evaluateApprovalRules(table, input.toolName, input.args, cwd, roots, caps);

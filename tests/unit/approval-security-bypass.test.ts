@@ -1,4 +1,4 @@
-import { afterEach, describe, it, expect, vi } from "vitest";
+import { afterEach, beforeEach, describe, it, expect, vi } from "vitest";
 import { existsSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { join, sep } from "node:path";
 import { tmpdir } from "node:os";
@@ -10,7 +10,7 @@ import {
 	wrapWriteToolWithPermission,
 	type AskApprovalFn,
 } from "../../server/tool-guards.js";
-import { withToolGuard } from "../../server/tool-guards.js";
+import { withApprovalGate, withToolGuard, implicitApprovalRoots } from "../../server/tool-guards.js";
 
 describe("Approval System Security Bypass & Path Traversal Fixes (#333)", () => {
 	const cwd = process.platform === "win32" ? "C:\\workspace\\project" : "/workspace/project";
@@ -404,6 +404,175 @@ describe("Approval System Security Bypass & Path Traversal Fixes (#333)", () => 
 			const res = checkDangerousToolCall("bash", { command: "rd /s /q mydir" }, cwd);
 			expect(res.dangerous).toBe(true);
 			expect(res.category?.id).toBe("bash.win-del");
+		});
+	});
+
+	describe("Implicit os.tmpdir() approval root", () => {
+		const outsideRule: ApprovalRule = {
+			id: "test.outside",
+			enabled: true,
+			tools: ["write", "edit", "patch"],
+			field: "path",
+			match: "outside_workspace",
+			value: "",
+			action: "ask",
+			label: "Outside workspace",
+		};
+		const anyToolOutsideRule: ApprovalRule = { ...outsideRule, id: "test.any-tool.outside", tools: ["*"] };
+
+		let base = "";
+		let workspace = "";
+
+		beforeEach(() => {
+			base = mkdtempSync(join(tmpdir(), "pi-tmp-approval-root-"));
+			workspace = join(base, "workspace");
+			mkdirSync(workspace, { recursive: true });
+		});
+		afterEach(() => {
+			rmSync(base, { recursive: true, force: true });
+		});
+
+		/** 原始串形式的越界目标：`..` 不先折叠，必须被 isInsideRoots 在链接解析后拦下。 */
+		const escapeTarget = () => `${tmpdir()}${sep}..${sep}etc${sep}passwd`;
+
+		const guardedWrite = (ask: AskApprovalFn) =>
+			withToolGuard({ name: "write", execute: vi.fn(async () => ({ content: [] })) } as unknown as ToolDefinition, {
+				toolName: "write",
+				cwd: workspace,
+				getRoots: () => [workspace],
+				getRules: () => [outsideRule],
+				getLang: () => "en",
+				askApproval: ask,
+			});
+
+		it("rule engine: tmpdir target is outside without the implicit root, inside with it", () => {
+			const target = join(base, "scratch.txt");
+			const without = evaluateApprovalRules([outsideRule], "write", { path: target }, workspace, [workspace]);
+			const withRoots = evaluateApprovalRules([outsideRule], "write", { path: target }, workspace, [
+				...implicitApprovalRoots(),
+				workspace,
+			]);
+			expect(without.action).toBe("ask");
+			expect(withRoots.action).toBe("none");
+		});
+
+		it("writes inside tmpdir skip approval even though they are outside the workspace", async () => {
+			const ask = vi.fn<AskApprovalFn>(async () => ({ decision: "approve" as const }));
+			const res = (await guardedWrite(ask).execute(
+				"call",
+				{ path: join(base, "scratch.txt"), content: "x" },
+				undefined,
+				undefined,
+				{} as any,
+			)) as any;
+			expect(ask).not.toHaveBeenCalled();
+			expect(res.isError).toBeUndefined();
+		});
+
+		it("traversal out of tmpdir still asks", async () => {
+			const ask = vi.fn<AskApprovalFn>(async () => ({ decision: "deny" as const, reason: "escape" }));
+			const res = (await guardedWrite(ask).execute(
+				"call",
+				{ path: escapeTarget(), content: "x" },
+				undefined,
+				undefined,
+				{} as any,
+			)) as any;
+			expect(ask).toHaveBeenCalledTimes(1);
+			expect(res.isError).toBe(true);
+		});
+
+		it("symlink from tmpdir to a real outside dir still asks", async () => {
+			const linkPath = join(base, "escape-link");
+			let linkable = true;
+			try {
+				symlinkSync(
+					process.platform === "win32" ? "C:\\Windows" : "/etc",
+					linkPath,
+					process.platform === "win32" ? "junction" : "dir",
+				);
+			} catch {
+				linkable = false;
+			}
+			if (!linkable) return;
+			const leaf = process.platform === "win32" ? "System32" : "passwd";
+			const ask = vi.fn<AskApprovalFn>(async () => ({ decision: "deny" as const, reason: "escape" }));
+			const res = (await guardedWrite(ask).execute(
+				"call",
+				{ path: join(linkPath, leaf), content: "x" },
+				undefined,
+				undefined,
+				{} as any,
+			)) as any;
+			expect(ask).toHaveBeenCalledTimes(1);
+			expect(res.isError).toBe(true);
+		});
+
+		it("sibling-prefix directory next to tmpdir is not inside the implicit root", async () => {
+			const trimmed = tmpdir().replace(/[\\/]+$/, "");
+			const target = join(`${trimmed}-sibling-probe`, "secret.txt");
+			const ask = vi.fn<AskApprovalFn>(async () => ({ decision: "deny" as const, reason: "escape" }));
+			const res = (await guardedWrite(ask).execute(
+				"call",
+				{ path: target, content: "x" },
+				undefined,
+				undefined,
+				{} as any,
+			)) as any;
+			expect(ask).toHaveBeenCalledTimes(1);
+			expect(res.isError).toBe(true);
+		});
+
+		it("relative paths keep working: inside cwd executes, deep escape asks", async () => {
+			const ask = vi.fn<AskApprovalFn>(async () => ({ decision: "deny" as const, reason: "escape" }));
+			const inside = (await guardedWrite(ask).execute(
+				"call",
+				{ path: "notes.txt", content: "x" },
+				undefined,
+				undefined,
+				{} as any,
+			)) as any;
+			expect(ask).not.toHaveBeenCalled();
+			expect(inside.isError).toBeUndefined();
+
+			const deep = `${Array.from({ length: 8 }, () => "..").join("/")}/keel-escape-probe.txt`;
+			const escaped = (await guardedWrite(ask).execute(
+				"call",
+				{ path: deep, content: "x" },
+				undefined,
+				undefined,
+				{} as any,
+			)) as any;
+			expect(ask).toHaveBeenCalledTimes(1);
+			expect(escaped.isError).toBe(true);
+		});
+
+		it("host-tool gate (withApprovalGate) merges the implicit root too", async () => {
+			const ask = vi.fn<AskApprovalFn>(async () => ({ decision: "approve" as const }));
+			const tool = withApprovalGate(
+				{ name: "worktree_probe", execute: vi.fn(async () => ({ content: [] })) } as unknown as ToolDefinition,
+				{
+					cwd: () => workspace,
+					getRoots: () => [workspace],
+					getRules: () => [anyToolOutsideRule],
+					getLang: () => "en",
+					askApproval: ask,
+				},
+			);
+
+			const inside = (await tool.execute(
+				"call",
+				{ path: join(tmpdir(), "host-tool-tmp-probe.txt") },
+				undefined,
+				undefined,
+				{} as any,
+			)) as any;
+			expect(ask).not.toHaveBeenCalled();
+			expect(inside.isError).toBeUndefined();
+
+			const escaped = (await tool.execute("call", { path: escapeTarget() }, undefined, undefined, {} as any)) as any;
+			expect(ask).toHaveBeenCalledTimes(1);
+			expect(escaped.isError).toBeUndefined();
 		});
 	});
 });

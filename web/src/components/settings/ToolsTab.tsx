@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import { FiShield, FiSliders, FiTool } from "react-icons/fi";
+import { FiPlus, FiShield, FiSliders, FiTool, FiTrash2 } from "react-icons/fi";
 import { appSend } from "../../app-globals";
 import { isZhLocale, useI18n, useT } from "../../i18n";
 import { HostIcon } from "../../host-icon";
@@ -17,9 +17,30 @@ import type { UiPluginInfo, UiSettingsState, UiToolPromptOverride } from "../../
 import type { ChatState } from "../../use-chat";
 import { DSH_PERMISSION_ORDER, permLabelKey } from "../DshPermissionBar";
 import { HintTip, TipButton } from "../HintTip";
+import { isAbsoluteLocalPath } from "../TriggersPanel";
 import { ToolPromptEditor } from "../ToolPromptEditor";
 import { FieldRow } from "./FieldRow";
 import { ToggleRow } from "./ToggleRow";
+
+/** 与 `server/core/runtime/settings-normalize.ts` 的 `MAX_ALLOW_ROOTS` 保持一致（服务端归一化是最终防线，UI 先拦同一条线）。 */
+export const ALLOW_ROOTS_MAX = 32;
+
+/** allowRoots 条目客户端预检：通过返回 null，否则返回错误类别（文案由 i18n key 呈现）。 */
+export type AllowRootsEntryError = "invalid" | "duplicate" | "max";
+
+export function checkAllowRootsEntry(raw: string, list: string[], index?: number): AllowRootsEntryError | null {
+	const p = raw.trim();
+	if (!isAbsoluteLocalPath(p)) return "invalid";
+	if (index === undefined && list.length >= ALLOW_ROOTS_MAX) return "max";
+	if (list.some((x, i) => i !== index && x === p)) return "duplicate";
+	return null;
+}
+
+/** Windows 盘符（C:\…）或 UNC（\\server\…）前缀：isAbsoluteLocalPath 会放行，但 POSIX 服务端 path.isAbsolute 不认，归一化下一帧即丢弃；UI 只软警告，不拦截。 */
+export function hasWindowsPathPrefix(raw: string): boolean {
+	const p = raw.trim();
+	return /^[A-Za-z]:[\\/]/.test(p) || p.startsWith("\\\\");
+}
 
 export interface ToolsTabPatch {
 	readDirEnabled?: boolean;
@@ -38,6 +59,7 @@ export interface ToolsTabPatch {
 	disabledAgentTools?: string[];
 	disabledPluginTools?: string[];
 	toolOnDemandTools?: string[];
+	allowRoots?: string[];
 	disabledMarkers?: string[];
 	toolPromptOverrides?: Record<string, UiToolPromptOverride>;
 }
@@ -73,6 +95,60 @@ export function ToolsTab({
 	const t = useT();
 	const { locale } = useI18n();
 	const approvalPolicy = settings.approvalPolicy;
+
+	const allowRoots = settings.allowRoots ?? [];
+	const [allowRootsDraft, setAllowRootsDraft] = useState("");
+	const [allowRootsAddError, setAllowRootsAddError] = useState<AllowRootsEntryError | null>(null);
+	const [allowRootsAddWarn, setAllowRootsAddWarn] = useState(false);
+	const [allowRootsEdit, setAllowRootsEdit] = useState<{
+		index: number;
+		value: string;
+		error: AllowRootsEntryError | null;
+		warn?: boolean;
+	} | null>(null);
+	const allowRootsErrorText = (k: AllowRootsEntryError) =>
+		k === "invalid"
+			? t("allowRootsInvalid")
+			: k === "duplicate"
+				? t("allowRootsDuplicate")
+				: t("allowRootsMax", { max: ALLOW_ROOTS_MAX });
+
+	const addAllowRoot = () => {
+		const err = checkAllowRootsEntry(allowRootsDraft, allowRoots);
+		if (err) {
+			setAllowRootsAddError(err);
+			setAllowRootsAddWarn(false);
+			return;
+		}
+		const p = allowRootsDraft.trim();
+		setAllowRootsAddError(null);
+		setAllowRootsAddWarn(hasWindowsPathPrefix(p));
+		onPatch({ allowRoots: [...allowRoots, p] });
+		setAllowRootsDraft("");
+	};
+
+	const commitAllowRootEdit = () => {
+		if (!allowRootsEdit) return;
+		const { index, value } = allowRootsEdit;
+		const p = value.trim();
+		if (!p || p === allowRoots[index]) {
+			setAllowRootsEdit(null);
+			return;
+		}
+		const err = checkAllowRootsEntry(p, allowRoots, index);
+		if (err) {
+			setAllowRootsEdit({ index, value, error: err });
+			return;
+		}
+		// 成功提交也保留编辑框回显软警告（保存不被拦），再次回车/Esc/失焦即关闭。
+		const warn = hasWindowsPathPrefix(p);
+		setAllowRootsEdit(warn ? { index, value: p, error: null, warn: true } : null);
+		const next = [...allowRoots];
+		next[index] = p;
+		onPatch({ allowRoots: next });
+	};
+
+	const removeAllowRoot = (index: number) => onPatch({ allowRoots: allowRoots.filter((_, i) => i !== index) });
 
 	const [editingToolPrompt, setEditingToolPrompt] = useState<string | null>(null);
 	useEscapeKey(() => setEditingToolPrompt(null), Boolean(editingToolPrompt));
@@ -209,6 +285,108 @@ export function ToolsTab({
 						</button>
 					}
 				/>
+
+				<div className="set-field" style={{ marginTop: 8 }}>
+					<div className="set-field-label">
+						{t("allowRoots")}
+						<HintTip text={t("allowRootsDesc")} />
+					</div>
+					<div className="prompt-d-tpl-save" style={{ marginTop: 6 }}>
+						<input
+							className="prompt-d-tpl-input"
+							placeholder={t("allowRootsAddPh")}
+							value={allowRootsDraft}
+							onChange={(e) => {
+								setAllowRootsDraft(e.target.value);
+								if (allowRootsAddError) setAllowRootsAddError(null);
+								if (allowRootsAddWarn) setAllowRootsAddWarn(false);
+							}}
+							onKeyDown={(e) => {
+								if (e.key === "Enter") addAllowRoot();
+							}}
+						/>
+						<button
+							type="button"
+							className="prompt-d-ico"
+							title={t("allowRootsAdd")}
+							disabled={!allowRootsDraft.trim() || allowRoots.length >= ALLOW_ROOTS_MAX}
+							onClick={addAllowRoot}
+						>
+							<FiPlus />
+						</button>
+					</div>
+					{allowRootsAddError && <p className="set-catalog-hint warn">{allowRootsErrorText(allowRootsAddError)}</p>}
+					{!allowRootsAddError && allowRootsAddWarn && (
+						<p className="set-catalog-hint warn">{t("allowRootsWindowsPath")}</p>
+					)}
+					{allowRoots.length === 0 ? (
+						<p className="set-empty">{t("allowRootsEmpty")}</p>
+					) : (
+						<div className="prompt-d-list">
+							{allowRoots.map((p, i) => (
+								<div className="prompt-d-item" key={`${i}:${p}`}>
+									<div
+										className="prompt-d-row"
+										onClick={() => {
+											if (allowRootsEdit?.index !== i) setAllowRootsEdit({ index: i, value: p, error: null });
+										}}
+									>
+										{allowRootsEdit?.index === i ? (
+											<>
+												<input
+													className="prompt-d-tpl-input"
+													autoFocus
+													value={allowRootsEdit.value}
+													placeholder={t("allowRootsEditPh")}
+													onClick={(e) => e.stopPropagation()}
+													onChange={(e) => setAllowRootsEdit({ index: i, value: e.target.value, error: null })}
+													onKeyDown={(e) => {
+														if (e.key === "Enter") commitAllowRootEdit();
+														else if (e.key === "Escape") setAllowRootsEdit(null);
+													}}
+													onBlur={commitAllowRootEdit}
+												/>
+												{allowRootsEdit.error && (
+													<p className="set-catalog-hint warn" onClick={(e) => e.stopPropagation()}>
+														{allowRootsErrorText(allowRootsEdit.error)}
+													</p>
+												)}
+												{!allowRootsEdit.error && allowRootsEdit.warn && (
+													<p className="set-catalog-hint warn" onClick={(e) => e.stopPropagation()}>
+														{t("allowRootsWindowsPath")}
+													</p>
+												)}
+											</>
+										) : (
+											<>
+												<span className="prompt-d-main">
+													<span
+														className="prompt-d-name"
+														title={p}
+														style={{ overflow: "hidden", textOverflow: "ellipsis" }}
+													>
+														{p}
+													</span>
+												</span>
+												<span className="prompt-d-row-actions" onClick={(e) => e.stopPropagation()}>
+													<button
+														type="button"
+														className="prompt-d-ico danger"
+														title={t("allowRootsDelete")}
+														onClick={() => removeAllowRoot(i)}
+													>
+														<FiTrash2 />
+													</button>
+												</span>
+											</>
+										)}
+									</div>
+								</div>
+							))}
+						</div>
+					)}
+				</div>
+
 				{dshPermission && dshPermission.options.length > 0 && (
 					<div className="set-mode-row" style={{ marginTop: 8, marginBottom: 8 }}>
 						<label className="set-field-label">
