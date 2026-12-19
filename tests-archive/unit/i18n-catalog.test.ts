@@ -56,6 +56,28 @@ describe("i18n catalog", () => {
 		}
 	});
 
+	it("allowRoots 审批安全根设置文案双语齐全，占位符一致", () => {
+		const keys = [
+			"allowRoots",
+			"allowRootsDesc",
+			"allowRootsAdd",
+			"allowRootsAddPh",
+			"allowRootsEditPh",
+			"allowRootsDelete",
+			"allowRootsEmpty",
+			"allowRootsInvalid",
+			"allowRootsDuplicate",
+			"allowRootsMax",
+			"allowRootsWindowsPath",
+		] as const;
+		for (const key of keys) {
+			expect(zh[key], `${key} 在 zh 源缺失`).toBeTruthy();
+			expect(en[key], `${key} 在 en 源缺失`).toBeTruthy();
+		}
+		const ids = (text: string) => (text.match(/\{([a-zA-Z0-9_]+)\}/g) ?? []).map((p) => p.slice(1, -1)).sort();
+		expect(ids(zh["allowRootsMax"])).toEqual(ids(en["allowRootsMax"]));
+	});
+
 	it("Translate/useT key 仍是 core 与所有模块的精确联合，不能退化为 string", () => {
 		// Compare finite key sets without expect-type's quadratic equality expansion on thousands of literals.
 		expectTypeOf<Exclude<Parameters<Translate>[0], MessageKey>>().toEqualTypeOf<never>();

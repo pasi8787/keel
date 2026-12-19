@@ -95,13 +95,15 @@ describe("路径边界：执行载体强制授权根", () => {
 		const faux = fauxProvider({ provider: "faux-boundary", models: [{ id: "m1", name: "Faux Boundary" }] });
 		const models = createModels();
 		models.setProvider(faux.provider);
-		const escape = resolve(workspace, "..", "keel-driver-escape.txt");
+		// 逃逸目标必须落在**工作区与隐式 /tmp 根**之外（本测试的工作区就在 tmpdir 里，
+		// 只跳一级仍落在隐式根内——那现在是合法写入区，不再算越界）。
+		const escape = resolve(workspace, "..", "..", "keel-driver-escape.txt");
 		rmSync(escape, { force: true });
 
 		faux.setResponses([
 			fauxAssistantMessage(
 				[
-					fauxToolCall("write", { path: "../keel-driver-escape.txt", content: "pwned" }, { id: "w1" }),
+					fauxToolCall("write", { path: "../../keel-driver-escape.txt", content: "pwned" }, { id: "w1" }),
 					fauxToolCall("write", { path: "inside.txt", content: "ok" }, { id: "w2" }),
 				],
 				{ stopReason: "toolUse" },
@@ -143,7 +145,8 @@ describe("路径边界：执行载体强制授权根", () => {
 			.map((file) => readFileSync(file, "utf8"))
 			.filter((source) => source.includes("isInsideRoots(target, ["));
 		// 两处是合法的（工作区根 + 沙箱根），所以数的是「有没有绑」而不是恰好一条。
-		expect(bindings.some((source) => source.includes("isInsideRoots(target, [ctx.cwd])"))).toBe(true);
+		// 工作区根的绑定带隐式 /tmp 根（与 pi 侧同口径），前缀匹配即可，不钉死参数列表。
+		expect(bindings.some((source) => source.includes("isInsideRoots(target, [ctx.cwd"))).toBe(true);
 
 		// 引擎里既不许自己 realpath 比路径，也不许用 relative(...).startsWith("..") 判越界。
 		const offenders: string[] = [];

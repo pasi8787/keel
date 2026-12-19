@@ -58,6 +58,7 @@ import { DEFAULT_TEMPLATES, localizeTemplate, type SubagentTemplatesStore } from
 import { resolveSecurityMode } from "./subagent-security-gate.js";
 import { discoverDiskSkills, isSkillStillOnDisk, type DiscoveredSkill } from "./skill-discovery.js";
 import type { ApprovalRulesStore } from "./approval-rules.js";
+import { normalizeAllowRoots } from "./core/runtime/settings-normalize.js";
 import {
 	deriveLegacy,
 	foldLegacyIntoDisabled,
@@ -570,6 +571,7 @@ export class SettingsService {
 				toolApprovalEnabled: this.settings.toolApprovalEnabled !== false,
 				approvalPolicy: this.host.getApprovalPolicy?.() ?? { allowAll: false, categories: [] },
 				approvalRules: this.approvalRules?.list() ?? [],
+				allowRoots: [...normalizeAllowRoots(this.settings.allowRoots)],
 				questionnaireEnabled: legacyTools.questionnaireEnabled,
 				parallelReminderEnabled: this.settings.parallelReminderEnabled ?? true,
 				goalModeEnabled: this.settings.goalModeEnabled,

@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ClientStateStore } from "../../server/client-state.js";
 import { createCoreSettingsHost, type CoreSettingsAdapterOptions } from "../../server/core-settings-adapter.js";
 import * as skillDiscovery from "../../server/skill-discovery.js";
-import type { ServerMessage } from "../../server/protocol.js";
+import type { ServerMessage } from "../../shared/protocol-server-messages.js";
 
 // 包一层真实实现计数：其余用例照旧走真实磁盘扫描，缓存用例只读调用次数。
 vi.mock("../../server/skill-discovery.js", async (importOriginal) => {

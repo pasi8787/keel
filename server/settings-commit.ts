@@ -1,5 +1,6 @@
 import { mergeBotDraftSettings, type BotDraftSettings } from "./bot-draft-settings.js";
 import {
+	normalizeAllowRoots,
 	normalizeBgCleanupMinutes,
 	normalizeBgTaskWakeMode,
 	normalizeDisabledPluginTools,
@@ -153,6 +154,9 @@ export function commitSettingsPatch(
 	}
 	if (partial.disabledPluginTools !== undefined) {
 		next.disabledPluginTools = normalizeDisabledPluginTools(partial.disabledPluginTools);
+	}
+	if (partial.allowRoots !== undefined) {
+		next.allowRoots = normalizeAllowRoots(partial.allowRoots);
 	}
 	if (partial.terminalToolsEnabled !== undefined || partial.questionnaireEnabled !== undefined) {
 		next.disabledAgentTools = foldLegacyIntoDisabled(next.disabledAgentTools ?? [], {

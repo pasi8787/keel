@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import { withApprovalGate, APPROVAL_GUARDED } from "../../server/tool-guards.js";
-import type { ApprovalRule } from "../../server/approval-rules.js";
+import { DEFAULT_APPROVAL_RULES, type ApprovalRule } from "../../server/approval-rules.js";
 import type { ToolDefinition } from "@earendil-works/pi-coding-agent";
 
 describe("通用工具审批门禁 (withApprovalGate - Issue #722)", () => {
@@ -147,6 +147,132 @@ describe("通用工具审批门禁 (withApprovalGate - Issue #722)", () => {
 		)) as any;
 		expect(executeMock).toHaveBeenCalled();
 		expect(res.content[0].text).toBe("ok");
+	});
+
+	it("工作树切到工作区外：内置规则 ask → 先问再执行；用户拒绝则阻断", async () => {
+		const execute = vi.fn().mockResolvedValue({ content: [{ type: "text", text: "switched" }] });
+		const askApproval = vi.fn().mockResolvedValue({ decision: "approve" as const });
+		const guarded = withApprovalGate(
+			{
+				name: "worktree",
+				label: "Worktree",
+				description: "Worktree tool",
+				parameters: { type: "object", properties: {} },
+				execute,
+			} as ToolDefinition,
+			{
+				cwd: () => cwd,
+				getRoots: () => [cwd],
+				getRules: () => DEFAULT_APPROVAL_RULES,
+				getLang: () => "zh",
+				askApproval,
+			},
+		);
+
+		const res = (await guarded.execute(
+			"call-wt-1",
+			{ action: "switch", path: "/etc/elsewhere" },
+			undefined as any,
+			undefined as any,
+			undefined as any,
+		)) as any;
+		expect(askApproval).toHaveBeenCalledTimes(1);
+		// 第 4 参是规则 reason：命中 builtin.worktree.outside-workspace 的证据。
+		expect(askApproval.mock.calls[0]![3]).toContain("工作区之外");
+		expect(res.content[0].text).toBe("switched");
+		expect(execute).toHaveBeenCalledWith(
+			"call-wt-1",
+			{ action: "switch", path: "/etc/elsewhere" },
+			undefined,
+			undefined,
+			undefined,
+		);
+
+		askApproval.mockResolvedValueOnce({ decision: "deny", reason: "不许切出去" });
+		const denyRes = (await guarded.execute(
+			"call-wt-2",
+			{ action: "switch", path: "/etc/elsewhere" },
+			undefined as any,
+			undefined as any,
+			undefined as any,
+		)) as any;
+		expect(denyRes.isError).toBe(true);
+		expect(denyRes.details?.userDenied).toBe(true);
+		expect(execute).toHaveBeenCalledTimes(1);
+	});
+
+	it("工作树区内切换 / list 无 path：不命中规则，直接执行不弹审批", async () => {
+		const execute = vi.fn().mockResolvedValue({ content: [{ type: "text", text: "ok" }] });
+		const askApproval = vi.fn();
+		const guarded = withApprovalGate(
+			{
+				name: "worktree",
+				label: "Worktree",
+				description: "Worktree tool",
+				parameters: { type: "object", properties: {} },
+				execute,
+			} as ToolDefinition,
+			{
+				cwd: () => cwd,
+				getRoots: () => [cwd],
+				getRules: () => DEFAULT_APPROVAL_RULES,
+				getLang: () => "zh",
+				askApproval,
+			},
+		);
+
+		await guarded.execute("call-wt-3", { action: "list" }, undefined as any, undefined as any, undefined as any);
+		await guarded.execute(
+			"call-wt-4",
+			{ action: "switch", path: `${cwd}/feature-x` },
+			undefined as any,
+			undefined as any,
+			undefined as any,
+		);
+		expect(askApproval).not.toHaveBeenCalled();
+		expect(execute).toHaveBeenCalledTimes(2);
+	});
+
+	it("自定义 allow 规则命中：跳过审批直接执行（规则引擎说了算）", async () => {
+		const allowRule: ApprovalRule = {
+			id: "custom.worktree.allow-outside",
+			enabled: true,
+			tools: ["worktree"],
+			field: "path",
+			match: "outside_workspace",
+			value: "",
+			action: "allow",
+			label: "放行工作区外切换",
+		};
+		const execute = vi.fn().mockResolvedValue({ content: [{ type: "text", text: "ok" }] });
+		const askApproval = vi.fn();
+		const guarded = withApprovalGate(
+			{
+				name: "worktree",
+				label: "Worktree",
+				description: "Worktree tool",
+				parameters: { type: "object", properties: {} },
+				execute,
+			} as ToolDefinition,
+			{
+				cwd: () => cwd,
+				getRoots: () => [cwd],
+				getRules: () => [allowRule],
+				getLang: () => "zh",
+				askApproval,
+			},
+		);
+
+		const res = (await guarded.execute(
+			"call-wt-5",
+			{ action: "switch", path: "/etc/elsewhere" },
+			undefined as any,
+			undefined as any,
+			undefined as any,
+		)) as any;
+		expect(askApproval).not.toHaveBeenCalled();
+		expect(res.content[0].text).toBe("ok");
+		expect(execute).toHaveBeenCalled();
 	});
 
 	it("已被 APPROVAL_GUARDED 标记的工具不进行重复包装", () => {

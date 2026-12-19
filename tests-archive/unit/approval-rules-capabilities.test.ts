@@ -7,6 +7,8 @@
  * 3. 引擎拿到 allow/deny 就不再弹窗，`ask`/未命中照常人工审批。
  */
 import { rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { evaluateApprovalRules, type ApprovalRule } from "../../server/core/runtime/approval-rules.js";
 import { createApprovalRuleDecider } from "../../server/approval-rule-decider.js";
@@ -91,6 +93,35 @@ describe("approval rules by capability", () => {
 		expect(
 			createApprovalRuleDecider({ rules: () => [], cwd: () => "/repo" })({ toolName: "write", args: {} }),
 		).toBeNull();
+	});
+
+	it("treats the implicit /tmp root and user allowRoots as inside-workspace for rule matching", () => {
+		// `outside_workspace` 规则的根 = 隐式 /tmp + 工作区根 + 用户自存 allowRoots（与 pi 侧同一装配序）：
+		// 前两者是产品默认，第三者只进审批求值、不扩任何工具层边界。
+		const denyEscapes = rule({
+			id: "deny-escapes",
+			tools: [],
+			capabilities: ["fs:write"],
+			field: "path",
+			match: "outside_workspace",
+			action: "deny",
+			value: "",
+		});
+		const decide = createApprovalRuleDecider({
+			rules: () => [denyEscapes],
+			cwd: () => "/repo",
+			approvalExtraRoots: () => ["/data/scratch"],
+		});
+		// 隐式 /tmp 根：临时目录里的写入不算「区外」，区外规则不命中（交给人工，而不是误杀）。
+		expect(
+			decide({ toolName: "write", args: { path: join(tmpdir(), "keel-probe.txt") }, capabilities: ["fs:write"] }),
+		).toBeNull();
+		// 用户自存 allowRoots 同样进求值根。
+		expect(decide({ toolName: "write", args: { path: "/data/scratch/a.txt" }, capabilities: ["fs:write"] })).toBeNull();
+		// 真区外仍然 deny：deny 优先语义不变。
+		expect(decide({ toolName: "write", args: { path: "/etc/keel-probe" }, capabilities: ["fs:write"] })).toMatchObject({
+			action: "deny",
+		});
 	});
 
 	it("short-circuits the engine approval middleware", async () => {

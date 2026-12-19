@@ -8,6 +8,7 @@
 import { getAgentDir, VERSION } from "@earendil-works/pi-coding-agent";
 import type { EngineId, ServerMessage } from "../../../shared/protocol.js";
 import { createApprovalRuleDecider } from "../../approval-rule-decider.js";
+import { hostReadOnlyCall } from "../../readonly-bridge.js";
 import { claimBriefingText, makeClaimFilesTool, refreshClaimsForTurn } from "../../claim-files-tool.js";
 import * as compactionSidecar from "../../compaction-state.js";
 import { buildCompactionInstructions, makeCompactContextTool } from "../../compact-context-tool.js";
@@ -86,6 +87,8 @@ export interface EngineRegistryDeps {
 	getGlobalRemoteSshService: () => RemoteSshService | null;
 	appVersion: () => string;
 	getConversationDelivery?: () => CoreEngineOptions["conversationDelivery"];
+	/** 审批决策审计（#722）：宿主注入的单源写者，内置/宿主两条闸路共用；缺省 = 不落审计。 */
+	onAudit?: CoreEngineOptions["onAudit"];
 }
 
 export function createEngineRegistry(deps: EngineRegistryDeps): {
@@ -120,6 +123,7 @@ export function createEngineRegistry(deps: EngineRegistryDeps): {
 		getGlobalRemoteSshService,
 		appVersion,
 		getConversationDelivery,
+		onAudit,
 	} = deps;
 
 	const externalSubagents = createExternalSubagentsBridge({
@@ -172,15 +176,20 @@ export function createEngineRegistry(deps: EngineRegistryDeps): {
 				() =>
 					new KeelAgentService({
 						// 审批规则库：与设置页共用同一个 store（同一份规则，两处不会各读各的）。
-						approvalDecider: (() => {
+						// 服务级只给规则表来源；评测器由驱动按「本对话 cwd + 隐式 /tmp 根 + 用户 allowRoots」
+						// 现场构建（cwd 随对话切换、allowRoots 随设置推送，服务级快照都对不上）。
+						createApprovalDecider: (env) => {
 							const decide = createApprovalRuleDecider({
 								rules: () => sharedApprovalRules.list(),
-								cwd: () => workspaceCwd,
+								cwd: env.cwd,
+								approvalExtraRoots: env.approvalExtraRoots,
 							});
 							// 引擎给的是 ToolCallContext（工具定义 + 参数），适配器只吃名字 / 参数 / 能力。
 							return (call) =>
 								decide({ toolName: call.tool.name, args: call.args, capabilities: call.tool.capabilities });
-						})(),
+						},
+						// 动作级只读单源（如 `worktree list`）：命中就不弹审批窗。
+						readOnlyCall: hostReadOnlyCall,
 						cwd: workspaceCwd,
 						dataDir,
 						agentDir: getAgentDir(),
@@ -267,6 +276,7 @@ export function createEngineRegistry(deps: EngineRegistryDeps): {
 					acpPool,
 					externalSubagents,
 					...(getConversationDelivery?.() ? { conversationDelivery: getConversationDelivery() } : {}),
+					...(onAudit ? { onAudit } : {}),
 				});
 				setPiServiceInstance(piServiceInstance);
 			}
