@@ -85,10 +85,6 @@ export const interactionsFrames: FrameHandlerMap = {
 	},
 	tool_approval_resolved: (ctx, msg) => {
 		const { dispatch } = ctx;
-		if (msg.global) {
-			dispatch({ type: "global_approval", id: msg.id, owner: msg.owner });
-			return;
-		}
 		dispatch({ type: "tool_approval", approval: null, resolvedId: msg.id });
 	},
 	question_retracted: (ctx, msg) => {
