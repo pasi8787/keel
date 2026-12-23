@@ -1415,6 +1415,15 @@ export function makeSubagentTool(
 								signal,
 							});
 							if (wake === "aborted") break;
+							// 无进展让帧：账本已 settle 而快照仍 streaming 时 waitForSettle 对 settled id 立即返回（不挂定时器），
+							// isSettled() 却仍把它算 pending——原地重等会形成纯微任务链，饿死事件循环直到等待上限。
+							// 待等集合没变就让出一个真宏任务，给孩子回合推进的机会，而不是重轮询。
+							const nextPending = Array.from(wanted).filter((id) => !isSettled(id));
+							const noProgress =
+								nextPending.length === pending.length && pending.every((id) => nextPending.includes(id));
+							if (noProgress) {
+								await new Promise<void>((resolve) => setTimeout(resolve, 0));
+							}
 						}
 					} finally {
 						const waitingParentId = selfIdOf();
