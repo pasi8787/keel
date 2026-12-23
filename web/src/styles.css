@@ -4070,6 +4070,9 @@
 		.dropdown .dd-menu.dd-menu-model {
 			min-width: 0;
 		}
+		.dropdown .dd-menu.dd-menu-prompt-tpl {
+			min-width: 0;
+		}
 		.dd-provider-col {
 			min-width: 0;
 			max-width: 132px;
@@ -6691,4 +6694,76 @@
 	.topbar > [data-bar-item="host:quiet-mode"] .bar-item-text {
 		display: none;
 	}
+}
+
+/* 提示词模板选择器触发器：几何尺寸对齐相邻 .chip 控件（gap / padding / 圆角 / 字号都继承
+ * 基础 .chip），豁免只在 >560px 生效（≤560px 由下方无层级 media 覆盖翻回方块化，与相邻按钮同格），
+ * 不被移动端 `.composer-tools .chip` 方块化规则压成透明方块；闲置中性、.active 强调色；名字省略号落子 span。 */
+.inputbox .composer-tools-left .chip.prompt-tpl-picker {
+	width: auto;
+	height: auto;
+	min-width: 0;
+	max-width: 160px;
+	flex: 0 1 auto;
+	aspect-ratio: unset;
+	white-space: nowrap;
+}
+.inputbox .composer-tools-left .chip.prompt-tpl-picker.active {
+	color: var(--accent);
+	background: var(--accent-soft);
+	border-color: var(--border);
+}
+.inputbox .composer-tools-left .chip.prompt-tpl-picker .chip-sub {
+	min-width: 0;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+.inputbox .composer-tools-left .chip.prompt-tpl-picker.active .chip-sub {
+	color: inherit;
+}
+
+/* 必须无层级：上方豁免规则也无层级，@layer base 里的移动端规则压不过它，翻回方块化只能同样落在无层级区。 */
+@media (max-width: 560px) {
+	.inputbox .composer-tools-left .chip.prompt-tpl-picker {
+		width: 100%;
+		height: 100%;
+		min-width: 24px;
+		max-width: 100%;
+		min-height: 30px;
+		align-self: center;
+		padding: 0;
+		justify-content: center;
+	}
+}
+
+/* 模板行名占满剩余宽度并省略号截断；激活行的勾由 DropdownItem 内置 .active::after 提供，不自绘。 */
+.prompt-tpl-picker-name {
+	flex: 1 1 auto;
+	min-width: 0;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+/* 搜索行齿轮按钮（模板选择器跳设置面板）：独立带边框方形按钮，几何对齐模型选择器
+   工具栏按钮（.dd-cap-filter-btn）；不再透明无边框，不用强调色。 */
+.dd-search-gear {
+	appearance: none;
+	display: grid;
+	place-items: center;
+	flex: none;
+	width: 30px;
+	height: 30px;
+	padding: 0;
+	border: 1px solid var(--border);
+	border-radius: 7px;
+	background: var(--bg-elev);
+	color: var(--text-faint);
+	font-size: var(--fs-13-5);
+	cursor: pointer;
+}
+.dd-search-gear:hover {
+	color: var(--text);
+	border-color: color-mix(in srgb, var(--accent) 40%, var(--border));
 }

@@ -58,7 +58,7 @@ export function collectTemplateTokens(template: string): string[] {
 	return out;
 }
 
-export function effectiveTemplate(template: string): string {
+export function effectiveTemplate(template: string | undefined): string {
 	const t = (template ?? "").trim();
 	return t || DEFAULT_PROMPT_TEMPLATE;
 }
@@ -100,4 +100,18 @@ export function estimatePromptTokens(text: string): number {
 	if (!text) return 0;
 	const cjk = text.match(CJK_RE)?.length ?? 0;
 	return Math.ceil(cjk + (text.length - cjk) / 4);
+}
+
+/** Overrides 规范化：剔除空值、trim、按 `k=v` 排序以 `|` 连接（顺序无关的等价比较）。 */
+export function normalizePromptOverrides(overrides?: Record<string, string>): string {
+	return Object.entries(overrides ?? {})
+		.filter(([, v]) => v.trim())
+		.map(([k, v]) => `${k}=${v.trim()}`)
+		.sort()
+		.join("|");
+}
+
+/** 禁用列表规范化：排序后以 `|` 连接（与顺序无关的等价比较）。 */
+export function normalizePromptDisabled(list?: string[]): string {
+	return [...(list ?? [])].sort().join("|");
 }
