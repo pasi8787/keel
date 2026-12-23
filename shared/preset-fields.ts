@@ -1,44 +1,5 @@
 import { resolveEnabledAgentTools } from "./tool-catalog.js";
 
-export const PRESET_EXCLUDED_KEYS = [
-	"_promptPluginDevConfigured",
-	"nativeCliInheritModel",
-	"internalMcpEnabled",
-	"quickAskEnabled",
-	"quickAskModel",
-	"quickAskThinking",
-	"quickAskSystemPrompt",
-	"quickAskExplainPrompt",
-	"quickAskTranslateModel",
-	"quickAskTranslateEnabled",
-	"quickAskTranslateTarget",
-	"quickAskTranslateStyle",
-	"quickAskTranslatePrompt",
-	"quickAskReferenceMenus",
-	"quickAskConversationScope",
-	"quickAskFolderScope",
-	// 后台任务唤醒策略是每个客户端的通知偏好，不随提示词预设分享。
-	"bgTaskWakeMode",
-	// 输入自动补全属于个人输入习惯与参考依据，不随社区预设分享。
-	"composerCompleteEnabled",
-	"composerCompleteModel",
-	"composerCompleteMinChars",
-	"composerCompleteAutoContinue",
-	"composerCompletePrompt",
-	"composerCompleteReference",
-	"composerCompleteContextScope",
-	"composerCompleteWorkspaceContext",
-	// 「让 AI 起草」的一次性调用参数：跟随手问同类，是视图级偏好，不进预设分享。
-	"botDraftModel",
-	"botDraftThinking",
-	// 只读信任名单属于本地安全边界，不随社区预设导入导出。
-	"trustedReadOnlyTools",
-	"trustedReadOnlyPlugins",
-	// 非 pi 引擎桥接配置按引擎独立保存，不随预设分享覆盖。
-	"toolBridgeByEngine",
-] as const;
-export type PresetExcludedKey = (typeof PRESET_EXCLUDED_KEYS)[number];
-
 export const PRESET_GROUP_ORDER = ["prompt", "tools", "terminal", "skills", "ai", "ui", "engine"] as const;
 export type PresetFieldGroup = (typeof PRESET_GROUP_ORDER)[number];
 

@@ -117,6 +117,8 @@ export interface PiEngineDeps {
 	acpPool: AcpEnginePool;
 	externalSubagents?: CoreEngineOptions["externalSubagents"];
 	conversationDelivery?: CoreEngineOptions["conversationDelivery"];
+	/** 审批决策审计（#722）：宿主注入的单源写者；缺省 = 不落审计。 */
+	onAudit?: CoreEngineOptions["onAudit"];
 }
 
 export function createPiEngine(deps: PiEngineDeps): EngineService {
@@ -146,9 +148,11 @@ export function createPiEngine(deps: PiEngineDeps): EngineService {
 		acpPool,
 		externalSubagents,
 		conversationDelivery,
+		onAudit,
 	} = deps;
 	return new CoreEngine(CWD, {
 		...(conversationDelivery ? { conversationDelivery } : {}),
+		...(onAudit ? { onAudit } : {}),
 		// `serviceStatus().version`（`keel server status` 的「版本」行）= keel 自身版本，
 		// 与通用引擎（`UniversalService` 的 `getAppVersion()`）同一语义；SDK 版本另有 `piVersion`。
 		version: appVersion(),

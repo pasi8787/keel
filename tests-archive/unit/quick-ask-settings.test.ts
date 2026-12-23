@@ -73,7 +73,6 @@ describe("quick ask settings wiring", () => {
 		const { settings } = sanitizePresetSettings(defaults);
 		expect(settings).toEqual({});
 		for (const key of Object.keys(defaults)) {
-			expect(PRESET_EXCLUDED_KEYS).toContain(key);
 			expect(PRESET_FIELD_NAMES).not.toContain(key);
 		}
 	});

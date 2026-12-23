@@ -42,6 +42,7 @@ import { ApprovalBridge } from "./keel-approval-bridge.js";
 import { CANCELLED, fromQuestionResult, toUiQuestions } from "./ask-user-bridge.js";
 import { SubagentSinkBridge } from "./subagent-sink-bridge.js";
 import type { HostDelegatePolicy } from "../delegate-bridge.js";
+import type { HostReadOnlyTrust } from "../readonly-bridge.js";
 import { deriveKeelCapabilities } from "./keel-capabilities.js";
 import { startKeelEngine } from "./keel-engine.js";
 import { createTranscript, forkTranscript, resumeTranscript, transcriptPathOf } from "./keel-transcript.js";
@@ -87,6 +88,12 @@ export interface KeelRuntimeSettings {
 	readonly planModePromptMode?: "append" | "replace";
 	readonly planModePrompt?: string;
 	readonly toolApprovalEnabled?: boolean;
+	/** 用户自存的额外审批安全根（宿主设置已规范化；只进审批规则求值，不扩任何工具层边界）。 */
+	readonly allowRoots?: readonly string[];
+	/** 用户显式允许只读放行的工具名（只喂动作级只读判定，不碰工具层边界）。 */
+	readonly trustedReadOnlyTools?: readonly string[];
+	/** 用户显式信任其 `readOnlyHint` 的插件/MCP ID。 */
+	readonly trustedReadOnlyPlugins?: readonly string[];
 }
 
 export interface KeelDriverOptions {
@@ -117,6 +124,22 @@ export interface KeelDriverOptions {
 	 * 不给 = 所有非只读调用都走人工审批（当前行为）。
 	 */
 	readonly approvalDecider?: (call: ToolCallContext) => ApprovalPreDecision;
+	/**
+	 * 审批规则库工厂（与上者二选一，优先）：宿主提供建评测器的窄口，驱动用**本对话**的
+	 * cwd 与根（隐式 /tmp + 用户 allowRoots）现场构建。现成 `approvalDecider` 只能拿到
+	 * 服务级快照，cwd 对不上按对话切换后的工作区。
+	 */
+	readonly createApprovalDecider?: (env: {
+		readonly cwd: () => string;
+		readonly approvalExtraRoots: () => readonly string[];
+	}) => (call: ToolCallContext) => ApprovalPreDecision;
+	/** 动作级只读判定（宿主单源，如 `worktree list`）：命中就跳过审批弹窗；第三参由驱动从设置快照注入信任名单。 */
+	readonly readOnlyCall?: (
+		toolName: string,
+		args: Record<string, unknown>,
+		trust?: HostReadOnlyTrust,
+		toolDef?: unknown,
+	) => boolean;
 	/** 宿主侧实时设置快照（工具管理 / 上下文软上限 / 系统提示词 / 审批开关）。 */
 	readonly getSettings?: () => KeelRuntimeSettings | undefined;
 	/** 向后兼容的快捷禁用名单（若提供 `getSettings`，以两者并集为准）。 */
@@ -244,7 +267,10 @@ export class KeelAgentDriver extends BaseAgentDriver {
 	override setInternalTools(tools: readonly InternalMcpToolDef[] | null): void {
 		this.internalHostTools = tools ?? [];
 		// host 尚未启动时是空操作：启动时 ToolSource 会按 `collectHostTools()` 重读一次。
-		this.hostToolSource?.sync(this.collectHostTools());
+		if (!this.hostToolSource) return;
+		const entries = this.collectHostTools();
+		this.profilePlan?.noteToolEntries(entries);
+		this.hostToolSource.sync(entries);
 	}
 
 	/**
@@ -291,10 +317,32 @@ export class KeelAgentDriver extends BaseAgentDriver {
 		return this.liveSettingsOverride ?? this.options.getSettings?.() ?? {};
 	}
 
+	/** 只读信任名单：与 `allowRoots` 同源同快照（现读现用，保存设置即生效，不需要重启）。 */
+	private readOnlyTrust(): HostReadOnlyTrust {
+		const s = this.readSettings();
+		return {
+			trustedReadOnlyTools: s.trustedReadOnlyTools?.length ? new Set(s.trustedReadOnlyTools) : undefined,
+			trustedReadOnlyPlugins: s.trustedReadOnlyPlugins?.length ? new Set(s.trustedReadOnlyPlugins) : undefined,
+		};
+	}
+
 	/**
 	 * 未启动时的服务面：按 Profile 的 `provides`（注册契约）算。
 	 * 工具面不猜——工具名只能从注册表读，猜出来就又是“声明”。
 	 */
+	/** 审批规则评测器：工厂优先（按对话 cwd/根），否则退回现成函数。 */
+	private resolveApprovalDecider(): ((call: ToolCallContext) => ApprovalPreDecision) | undefined {
+		const factory = this.options.createApprovalDecider;
+		if (factory) {
+			return factory({
+				cwd: () => this.cwd,
+				// 设置快照由宿主按客户端推送（`applySettingsSnapshot`），`allowRoots` 入库前已规范化。
+				approvalExtraRoots: () => this.readSettings().allowRoots ?? [],
+			});
+		}
+		return this.options.approvalDecider;
+	}
+
 	private resolvePlannedServices(): readonly string[] {
 		if (!this.plannedServices) {
 			const { base, patches } = this.buildProfilePlan();
@@ -316,9 +364,23 @@ export class KeelAgentDriver extends BaseAgentDriver {
 			...(this.options.transport ? { transport: this.options.transport } : {}),
 			hostTools: () => this.internalHostTools,
 			...(this.options.getExternalTools ? { externalTools: this.options.getExternalTools } : {}),
-			...(this.options.planModePolicy ? { planModePolicy: this.options.planModePolicy } : {}),
+			...(this.options.planModePolicy
+				? {
+						planModePolicy: this.options.planModePolicy,
+						// 与审批门禁的 `readOnlyCall` 同源：计划模式的只读信任也现读设置快照。
+						planModeTrust: () => this.readOnlyTrust(),
+					}
+				: {}),
 			...(this.options.delegateModePolicy ? { delegateModePolicy: this.options.delegateModePolicy } : {}),
-			...(this.options.approvalDecider ? { approvalDecider: this.options.approvalDecider } : {}),
+			...(this.resolveApprovalDecider() ? { approvalDecider: this.resolveApprovalDecider()! } : {}),
+			...(this.options.readOnlyCall
+				? {
+						// 信任名单现读现注入：`profilePlan` 只建一次，设置保存后也要跟着生效。
+						// 第四参（宿主侧工具声明）原样转发：插件 ID 信任要读声明上的 `readOnlyHint` / `pluginId`。
+						readOnlyCall: (name, args, _trust, toolDef) =>
+							this.options.readOnlyCall!(name, args, this.readOnlyTrust(), toolDef),
+					}
+				: {}),
 			approvals: this.approvals,
 			subagents: this.subagents,
 			retrySettings: () => ({ maxRetries: this.readSettings().retryMaxAttempts }),

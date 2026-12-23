@@ -36,6 +36,7 @@ import {
 	DEFAULT_SKILLS_CATALOG_MAX_DESC,
 	DEFAULT_SKILLS_FULL_TEXT_MAX_BYTES,
 	DEFAULT_SKILLS_MAX_FILE_BYTES,
+	normalizeAllowRoots,
 	normalizeBgCleanupMinutes,
 	normalizeBgTaskWakeMode,
 	normalizeCodemodeInlineBudget,
@@ -699,6 +700,7 @@ export class ClientStateStore {
 					: stored
 						? []
 						: [...(DEFAULT_CLIENT_SETTINGS.disabledPluginTools ?? [])],
+			allowRoots: normalizeAllowRoots(stored?.allowRoots),
 			nativeCliInheritModel: normalizeNativeCliInheritModel(stored?.nativeCliInheritModel),
 			terminalToolsEnabled:
 				stored?.disabledAgentTools !== undefined
@@ -847,6 +849,7 @@ export class ClientStateStore {
 			disabledAgentTools: normalizeDisabledAgentTools(settings.disabledAgentTools ?? cur.disabledAgentTools),
 			toolOnDemandTools: normalizeToolOnDemandList(settings.toolOnDemandTools ?? cur.toolOnDemandTools),
 			disabledPluginTools: normalizeDisabledPluginTools(settings.disabledPluginTools ?? cur.disabledPluginTools),
+			allowRoots: normalizeAllowRoots(settings.allowRoots ?? cur.allowRoots),
 			nativeCliInheritModel: {
 				...normalizeNativeCliInheritModel(cur.nativeCliInheritModel),
 				...normalizeNativeCliInheritModel(settings.nativeCliInheritModel),

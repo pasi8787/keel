@@ -12,6 +12,7 @@ import {
 import type { ToolDefinition } from "@earendil-works/pi-coding-agent";
 import { withToolGuard, makeLateToolGuard, type AskApprovalFn, type ToolGuardHook } from "../../tool-guards.js";
 import type { ApprovalRule } from "../../approval-rules.js";
+import type { ToolAuditRecordFn } from "../../approval-audit.js";
 import type { ServerLang } from "../../i18n.js";
 import type { RemoteSdkOperationsFactory } from "../../contracts/remote-ops.js";
 import type { BackgroundPort, BashAbortRegistry } from "../../contracts/background.js";
@@ -26,6 +27,10 @@ export interface GuardedToolOptions {
 	getLang: () => ServerLang;
 	askApproval: AskApprovalFn;
 	getRoots?: () => string[];
+	/** 只进审批规则求值的额外根（用户自存 allowRoots）；不构成工具层边界。 */
+	getApprovalExtraRoots?: () => string[];
+	/** 审批决策审计（#722）：宿主注入的单源写者；缺省 = 不落审计。 */
+	onAudit?: ToolAuditRecordFn;
 	getRules?: () => ApprovalRule[] | undefined;
 	isApprovalEnabled?: () => boolean;
 	conversationId?: () => string | undefined;
@@ -291,9 +296,11 @@ export function createGuardedBuiltinTools(
 		getLang: options.getLang,
 		cwd: options.cwd,
 		getRoots: options.getRoots,
+		getApprovalExtraRoots: options.getApprovalExtraRoots,
 		getRules: options.getRules,
 		isApprovalEnabled: options.isApprovalEnabled,
 		askApproval: options.askApproval,
+		onAudit: options.onAudit,
 	};
 	// 写盘类工具默认规则库已经覆盖（`approval-default-rules.ts` 的 `tools: ["write","edit","patch"]`），
 	// 这里只是把它们的执行接到同一个审批闸上。bash 里面再套一层中止句柄登记（审批等完才开始算「在跑」）。

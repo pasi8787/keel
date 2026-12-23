@@ -9,6 +9,7 @@
  */
 import { textResult } from "../../keel-engine/src/index.js";
 import type { HostToolEntry, ToolExposure } from "../../keel-engine/src/index.js";
+import { hostAttachToolReadOnlyMeta } from "../readonly-bridge.js";
 import type { InternalMcpToolDef } from "../universal/internal-mcp.js";
 import type { KeelExternalTool } from "./keel-external-tool.js";
 import { isTranscriptCardTool } from "../../shared/tool-surface.js";
@@ -25,7 +26,7 @@ function mapExternalExposure(exp?: KeelExternalTool["exposure"]): ToolExposure {
 export function externalToolEntry(ext: KeelExternalTool): HostToolEntry {
 	// 两个分支只在「默认值」上不同：MCP 命名空间下的工具默认进 codemode，其余直接声明。
 	const absentExposure: ToolExposure = ext.namespace?.name?.startsWith("mcp__") ? "codemode" : "direct";
-	return {
+	const entry: HostToolEntry = {
 		name: ext.name,
 		description: ext.description || ext.label || ext.name,
 		parameters: ext.parameters ?? { type: "object", properties: {} },
@@ -57,6 +58,16 @@ export function externalToolEntry(ext: KeelExternalTool): HostToolEntry {
 			}
 		},
 	};
+	// 只读信任元数据挂在条目上：引擎 `toToolDef` 只抄形状不保留身份，注册表里的 ToolDef 读不到它；
+	// 门禁在只读判定时按工具名把这份声明回传给宿主（`HostReadOnlyCall` 第四参）读 `readOnly` / `readOnlyHint` / `pluginId`。
+	if (ext.readOnly !== undefined || ext.readOnlyHint !== undefined || ext.pluginId) {
+		hostAttachToolReadOnlyMeta(entry, {
+			...(ext.readOnly !== undefined ? { readOnly: ext.readOnly } : {}),
+			...(ext.readOnlyHint !== undefined ? { readOnlyHint: ext.readOnlyHint } : {}),
+			...(ext.pluginId ? { pluginId: ext.pluginId } : {}),
+		});
+	}
+	return entry;
 }
 
 /** 宿主内置工具（经进程内 ToolSource 下发）→ 宿主工具源条目。 */
