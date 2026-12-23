@@ -9,6 +9,11 @@ export function reduceInteractions(state: ChatState, action: Action): ChatState 
 				...state,
 				approval: action.approval,
 				approvals: updateApprovalQueue(state.approvals, action.approval, action.resolvedId),
+				// resolvedId means the approval is gone for good: owner-stamped relay twins in the
+				// global list would otherwise survive and re-open the dialog after close.
+				globalApprovals: action.resolvedId
+					? state.globalApprovals.filter((entry) => entry.id !== action.resolvedId)
+					: state.globalApprovals,
 			};
 		case "widgets":
 			return { ...state, widgets: action.widgets };
