@@ -129,6 +129,7 @@ describe("tool_approval_response closes both approval lists", () => {
 		} as ClientMessage);
 		expect(chatRef.current.chat.approvals).toEqual([]);
 		expect(chatRef.current.chat.globalApprovals).toEqual([]);
+		expect(chatRef.current.chat.globalApprovals).toBe(initial.globalApprovals);
 	});
 
 	it("global-only stamped entry is removed by a plain response", () => {
@@ -142,6 +143,23 @@ describe("tool_approval_response closes both approval lists", () => {
 		} as ClientMessage);
 		expect(chatRef.current.chat.approvals).toEqual([]);
 		expect(chatRef.current.chat.globalApprovals).toEqual([]);
+	});
+
+	it("sibling pending approvals survive the resolve", () => {
+		const initial = baseState();
+		initial.approvals = [approval("a"), approval("b")];
+		initial.globalApprovals = [
+			approval("a", { owner: "bot-a", global: true }),
+			approval("b", { owner: "bot-b", global: true }),
+		];
+		const { deps, chatRef } = sendHarness(initial);
+		sendClientMessage(deps, {
+			type: "tool_approval_response",
+			id: "a",
+			decision: "approve",
+		} as ClientMessage);
+		expect(chatRef.current.chat.approvals).toEqual([approval("b")]);
+		expect(chatRef.current.chat.globalApprovals).toEqual([approval("b", { owner: "bot-b", global: true })]);
 	});
 });
 
