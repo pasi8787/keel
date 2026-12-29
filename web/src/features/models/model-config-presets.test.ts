@@ -37,6 +37,17 @@ describe("QUICK_PRESETS", () => {
 		});
 	});
 
+	it("MartLLM 预设走 OpenAI 兼容 chat completions，归入聚合类", () => {
+		const martllm = QUICK_PRESETS.find((p) => p.id === "martllm");
+		expect(martllm).toMatchObject({
+			name: "MartLLM",
+			api: "openai-completions",
+			baseUrl: "https://api.martllm.com/v1",
+			authHeader: true,
+			tag: "聚合",
+		});
+	});
+
 	it("预设 ID 互不重复", () => {
 		const ids = QUICK_PRESETS.map((p) => p.id);
 		expect(new Set(ids).size).toBe(ids.length);

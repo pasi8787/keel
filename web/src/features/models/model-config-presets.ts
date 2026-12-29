@@ -127,6 +127,14 @@ export const QUICK_PRESETS: QuickProviderPreset[] = [
 		tag: "聚合",
 	},
 	{
+		id: "martllm",
+		name: "MartLLM",
+		api: "openai-completions",
+		baseUrl: "https://api.martllm.com/v1",
+		authHeader: true,
+		tag: "聚合",
+	},
+	{
 		id: "moonshot",
 		name: "Moonshot (Kimi)",
 		api: "openai-completions",
