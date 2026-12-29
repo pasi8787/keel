@@ -4,31 +4,34 @@
  *
  * 为什么要有它：推 `v*` tag 会同时触发 5 个 GitHub 工作流（npm / 桌面三平台 / 手机 arm64 运行时 /
  * 浏览器扩展 / Release 说明），一轮 60–90 分钟——而桌面安装包大部分时候根本没变。
- * 这里把「只发 npm」这条最常走的路压到**本地 1 分钟左右**：不推 tag ⇒ 一个工作流都不触发，
- * 桌面/手机/扩展三个产物原样不动（desktop-latest 频道只在真发桌面版时才滚动）。
  *
  * 用法：
- *   npm run ship:npm                  # patch（默认）；跑完 npm 上就有这一版（除非 registry 把发布暂存）
- *   npm run ship:npm -- minor         # 或 major / 显式 0.140.0
+ *   npm run ship:npm                # patch（默认）；跑完推 main 并触发 npm-release.yml 发布
+ *   npm run ship:npm -- minor       # 或 major / 显式 0.140.0
+ *   npm run ship:npm -- --dry-run   # 只看计划，不动文件
  *
- * 关于 2FA：本机用 ~/.npmrc 里的 token 发布，不会弹六位验证码——只有绑了验证器 App（TOTP）的账号才有
- * 那种码；绑的是安全密钥 / Passkey 时根本没有码，registry 会把这次发布放进暂存区，等批准才落库：
- *   npm stage list                 # 看有哪些暂存的版本
- *   npm stage approve <stage-id>   # 批准（按提示碰一下安全密钥）
- * 网页同样能批：npmjs.com → 账号设置 → Staged Packages 标签页。
- * 想彻底免掉 2FA / 暂存的等待：别用本机的 token，改走 GitHub OIDC——
- *   gh workflow run npm-release.yml --ref main
- * （只发 npm、不推 tag、不触发桌面/手机/扩展；约 10 分钟；本机 0 依赖）
+ * 默认路（推荐）：本机做「升版本 → 折叠 CHANGELOG → 提交 → 推 main」四件事，然后
+ * `gh workflow run npm-release.yml --ref main` 把发布交给 GitHub 的 OIDC 可信发布：
+ *   - 不推 tag ⇒ 桌面 / 手机 / 扩展 / Release 说明四条工作流一个都不动；
+ *   - 不用任何 2FA（绑安全密钥/Passkey 的账号根本没有六位验证码），也不会被 registry 暂存；
+ *   - 本机不用传 146 MB——npm 在上传期间一个字都不打印，历史两次发布失败都是被当成卡死掐掉的。
+ *   约 10 分钟。跟进度 `gh run watch`，完成后 `npm view keel-agent version` 核对。
+ *
+ * 本机上传（老做法）：加 `--local-publish`。会打包 146 MB 再上传，几分钟，**别按 Ctrl-C**；
+ * 传的过程中会每 15 秒打一次心跳。落地被暂存区接住时，批准入口是
+ *   npm stage list → npm stage approve <stage-id>（按提示碰一下安全密钥），
+ * 或 npmjs.com → 账号设置 → Staged Packages 标签页。
  *
  * 选项：
- *   --dry-run      只打印计划（新版本、CHANGELOG 折叠预览、桌面壳是否需要重建），不动文件不发布
- *   --rehearse     演练整条链路：真构建真打包，但提交/推送跳过、npm publish 只 dry-run，结束还原文件
- *   --checks       发前跑 typecheck + 全量单测（默认跳过：main 上 CI 已经跑过）
- *   --native       连 native 产物（ffmpeg / desktop codec / device-p2p）一起重建（默认只在缺失时重建）
- *   --skip-build   复用现有 dist/ 与 web/dist/
- *   --tag          顺手打 tag 并推（会触发桌面/手机/扩展/说明 4 个工作流）
- *   --no-push      只发 npm + 本地提交，不 push
- *   --otp=NNNN     只有绑验证器 App（TOTP）才有 6 位码；安全密钥/Passkey 账号别传这个
+ *   --dry-run        只打印计划（新版本、CHANGELOG 折叠预览、桌面壳是否需要重建），不动文件不发布
+ *   --rehearse       演练：真构建真打包，但提交/推送跳过、npm publish 只 dry-run，结束还原文件
+ *   --local-publish  本机打包 + 上传 npm（默认不这样做）
+ *   --checks         发前跑 typecheck + 全量单测（默认跳过：main 上 CI 已经跑过）
+ *   --native         连 native 产物（ffmpeg / desktop codec / device-p2p）一起重建（默认只在缺失时重建）
+ *   --skip-build     复用现有 dist/ 与 web/dist/（仅 --local-publish / --rehearse 用得上）
+ *   --tag            顺手打 tag 并推（会触发桌面/手机/扩展/说明 4 个工作流）
+ *   --no-push        只发本机上传 + 本地提交不推（要配 --local-publish）
+ *   --otp=NNNN       只有绑验证器 App（TOTP）才有六位码；安全密钥/Passkey 账号别传这个
  */
 import { spawn } from "node:child_process";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
@@ -55,6 +58,8 @@ const skipBuild = flags.has("--skip-build");
 const pushTag = flags.has("--tag");
 const noPush = flags.has("--no-push");
 const rehearse = flags.has("--rehearse");
+/** 默认把上传交给 GitHub OIDC（npm-release.yml）：146 MB 本机上行几分钟还容易被 Ctrl-C 掐掉。 */
+const localPublish = flags.has("--local-publish");
 
 const startedAt = performance.now();
 
@@ -144,6 +149,9 @@ async function main() {
 		if (branch !== "main") fail(`当前在 ${branch} 上；发版只在 main 上做`);
 	}
 	if (taken) fail(`npm 上已经有 ${pkg.name}@${version}：换个版本号（npm run ship:npm -- minor）`);
+	if (noPush && !localPublish && !rehearse) {
+		fail("默认路要推 main 才能触发 npm-release.yml；只用本机上传请加 --local-publish，或去掉 --no-push");
+	}
 	const existingTag = await git(["rev-parse", "-q", "--verify", `refs/tags/${tag}`], { allowFail: true });
 	if (existingTag) fail(`本地已有 tag ${tag}，先确认版本号`);
 	const desktopLine = (info) =>
@@ -203,22 +211,25 @@ async function main() {
 	const nativeMissing = ["bin/ffmpeg", "bin/desktop-codec", "bin/device-p2p"].filter(
 		(rel) => !existsSync(join(repoRoot, rel)),
 	);
-	if (!skipBuild) {
-		step(withNative ? "重建 web + server + native 产物" : "重建 web + server");
-		await run("npm", ["run", withNative ? "build:release" : "build"]);
-		if (!withNative && nativeMissing.length > 0) {
-			console.log(`  ! 缺 native 产物（${nativeMissing.join("、")}）：补建一次 build:release`);
-			await run("npm", ["run", "build:release"]);
-		}
-	} else if (nativeMissing.length > 0) {
-		fail(`--skip-build 但缺 native 产物（${nativeMissing.join("、")}）：先跑一次 npm run build:release`);
-	}
 
-	step("打包并发布到 npm");
-	const publishArgs = ["scripts/publish-npm.mjs", "--fast-pack", "--skip-build", "--allow-dirty"];
-	if (otp) publishArgs.push(`--otp=${otp}`);
-	if (rehearse) publishArgs.push("--dry-run");
-	await run("node", publishArgs);
+	if (rehearse || localPublish) {
+		if (!skipBuild) {
+			step(withNative ? "重建 web + server + native 产物" : "重建 web + server");
+			await run("npm", ["run", withNative ? "build:release" : "build"]);
+			if (!withNative && nativeMissing.length > 0) {
+				console.log(`  ! 缺 native 产物（${nativeMissing.join("、")}）：补建一次 build:release`);
+				await run("npm", ["run", "build:release"]);
+			}
+		} else if (nativeMissing.length > 0) {
+			fail(`--skip-build 但缺 native 产物（${nativeMissing.join("、")}）：先跑一次 npm run build:release`);
+		}
+
+		step("打包并发布到 npm（本机上传）");
+		const publishArgs = ["scripts/publish-npm.mjs", "--fast-pack", "--skip-build", "--allow-dirty"];
+		if (otp) publishArgs.push(`--otp=${otp}`);
+		if (rehearse) publishArgs.push("--dry-run");
+		await run("node", publishArgs);
+	}
 
 	if (rehearse) {
 		step("还原演练改动");
@@ -227,14 +238,35 @@ async function main() {
 		writeFileSync(changelogPath, changelogText);
 		console.log("  已还原 package.json / package-lock.json / CHANGELOG.md（还原的是进来时的内容，不会动别的改动）");
 	}
-	if (!noPush && !rehearse) {
-		step("推 main（不推 tag：不触发桌面/手机/扩展工作流）");
-		await run("git", ["push", "origin", branch]);
-		if (pushTag) {
-			step(`打 tag 并推 ${tag}（会触发 4 个工作流）`);
-			await git(["tag", tag]);
-			await git(["push", "origin", tag]);
+
+	if (rehearse) {
+		// 演练：文件已还原，什么都不推
+	} else if (localPublish) {
+		if (!noPush) {
+			step("推 main（不推 tag：不触发桌面/手机/扩展工作流）");
+			await run("git", ["push", "origin", branch]);
 		}
+	} else {
+		// 默认路：提交推上去，发布交给 npm-release.yml（GitHub OIDC：机器上行、不用 2FA、不会被暂存）
+		step("推 main + 触发 npm-release.yml（OIDC 发布，本机不用传 146 MB）");
+		await run("git", ["push", "origin", branch]);
+		const dispatched = await run("gh", ["workflow", "run", "npm-release.yml", "--ref", branch], {
+			quiet: true,
+			allowFail: true,
+		});
+		if (dispatched === null) {
+			console.log(`  ! 没能触发工作流（gh 未登录/没装）。手动跑：gh workflow run npm-release.yml --ref ${branch}`);
+		} else {
+			console.log("  已触发。跟进度：gh run watch（约 10 分钟）");
+			console.log(`  完成后核对：npm view ${pkg.name} version → ${version}`);
+			console.log("  工作流页：https://github.com/xing-shuyin/keel/actions/workflows/npm-release.yml");
+		}
+	}
+
+	if (pushTag && !rehearse) {
+		step(`打 tag 并推 ${tag}（会触发桌面/手机/扩展/说明 4 个工作流）`);
+		await git(["tag", tag]);
+		await git(["push", "origin", tag]);
 	}
 
 	console.log(`\n✓ ${pkg.name}@${version} 发完了，用时 ${elapsed()}`);

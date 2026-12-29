@@ -166,28 +166,32 @@ npm run test:browser:local                                     # 同上的 npm �
 ## 6. 发版策略（默认只发 npm）
 
 推 `v*` tag 会同时触发 5 个工作流（npm / 桌面三平台 / 手机 arm64 运行时 / 浏览器扩展 / Release 说明），
-一轮 60–90 分钟——而桌面安装包大部分时候根本没变。所以**默认走本地 npm-only**：
+一轮 60–90 分钟——而桌面安装包大部分时候根本没变。所以**日常就一条命令**：
 
 ```bash
-npm run ship:npm                   # patch：升版本 → 折叠 CHANGELOG → 提交 → 构建 → 打包 → 发布 → 推 main
-npm run ship:npm -- minor          # 或 major / 显式 0.140.0
-npm run ship:npm -- --otp=123456   # 带 2FA 验证码，发布立刻落库
+npm run ship:npm                # patch：升版本 → 折叠 CHANGELOG → 提交 → 推 main → 触发 npm-release.yml 发布
+npm run ship:npm -- minor       # 或 major / 显式 0.140.0
+npm run ship:npm -- --dry-run   # 只看计划，不动文件
 ```
 
-- **不推 tag** ⇒ 桌面 / 手机 / 扩展 / Release 说明一个都不动；`desktop-latest` 频道只在真发桌面版时滚动。
-- 选项：`--dry-run`（只打印计划：新版本、CHANGELOG 折叠预览、桌面壳是否需要重建）· `--checks`（发前跑 typecheck + 全量单测）· `--tag`（顺手推 tag，走完整发版）· `--no-push` · `--native`（重建 ffmpeg / codec / device-p2p）· `--skip-build`。
-- 开头会算一遍「桌面壳相对上次桌面发布变了没」（复用 `scripts/check-desktop-changed.mjs`）：没变就直接告诉你「只发 npm 就够」。
-- 实现拆成三块：`scripts/ship-npm.mjs`（编排）· `scripts/lib/release-version.mjs`（版本号 / 版本行 / CHANGELOG 折叠，纯函数）· `scripts/lib/npm-fast-pack.mjs`（打包）。发布动作仍走 `scripts/publish-npm.mjs`（`--fast-pack` 切到快打包），staged 落库 / 409 / OTP 那套处置不变。
-- **为什么快**：`npm pack` 光算清单就要 16 s、normalize 还要解压再压缩一次；`npm fast-pack` 自己按 `files` 规则算清单（与 `npm pack` 实测 2116/2116 一致）+ 单次 `tar --gzip -1` 并在写头时给对 0755/0644，5 s 打完 139 MB 的包，正确性仍由 `inspectNpmTarball` 校验。
+- **本机只做前四件事**（约 10 秒），**上传交给 GitHub OIDC**（`npm-release.yml`，约 10 分钟）：
+  - 不推 tag ⇒ 桌面 / 手机 / 扩展 / Release 说明四条工作流一个都不动，`desktop-latest` 频道只在真发桌面版时滚动；
+  - 不用任何 2FA（绑安全密钥 / Passkey 的账号根本没有六位验证码），也不会被 registry 暂存；
+  - 本机不用传 139 MB —— npm 上传期间一个字都不打印，历史两次发布失败都是被当成卡死掐掉的（§6.1）。
+- 跟进度 `gh run watch`；完成后 `npm view keel-agent version` 核对新版本。
+- 要本机上传（老做法）：`npm run ship:npm -- --local-publish`（打包 5 s + 上传几分钟，**别按 Ctrl-C**，每 15 s 打一次心跳）。
+- 其它开关：`--checks`（发前跑 typecheck + 全量单测）· `--rehearse`（演练：真构建真打包，但不提交/不推送/publish 只 dry-run，结束还原文件）· `--native`（连 ffmpeg / codec / device-p2p 一起重建）· `--skip-build` · `--tag`（顺手推 tag，触发桌面等 4 条工作流）· `--no-push`（配 `--local-publish` 用）。
+- 开头会算一遍「桌面壳相对上次桌面发布变了没」（复用 `scripts/check-desktop-changed.mjs`）：没变就直说「只发 npm 就够」。
+- 实现拆成三块：`scripts/ship-npm.mjs`（编排）· `scripts/lib/release-version.mjs`（版本号 / 版本行 / CHANGELOG 折叠，纯函数）· `scripts/lib/npm-fast-pack.mjs`（自算文件清单 + 单次 tar，5 s 打完 139 MB，清单与 `npm pack` 实测 2116/2116 一致，结果仍由 `inspectNpmTarball` 校验）。
 
-| 阶段   | 推 tag 的 CI 链路            | `npm run ship:npm`                    |
-| ------ | ---------------------------- | ------------------------------------- |
-| 触发   | 5 个工作流排队               | 本机直接跑                            |
-| 构建   | 每个工作流各装一次依赖再构建 | `npm run build` 约 6 s                |
-| 打包   | npm pack 16 s + 归一化 ~10 s | fast-pack 约 5 s                      |
-| 桌面   | 检测 + 可能三平台 30–45 分钟 | 不跑（壳没变就没必要）                |
-| 手机   | arm64 运行时 15–25 分钟      | 不跑                                  |
-| 端到端 | 60–90 分钟                   | 约 1 分钟（构建 + 打包 + 上传看带宽） |
+| 阶段      | 推 tag 的 CI 链路            | `npm run ship:npm`（默认） | `--local-publish`           |
+| --------- | ---------------------------- | -------------------------- | --------------------------- |
+| 触发      | 5 个工作流排队               | 本机 10 s + 1 条工作流     | 本机                        |
+| 构建      | 每个工作流各装一次依赖再构建 | CI 里跑                    | `npm run build` 约 6 s      |
+| 打包      | npm pack 16 s + 归一化 ~10 s | CI 里跑                    | fast-pack 约 5 s            |
+| 上传      | CI                           | GitHub 的机器传（快）      | 本机 139 MB（几分钟，别断） |
+| 桌面/手机 | detect + 可能 30–45 分钟     | 不跑                       | 不跑                        |
+| 端到端    | 60–90 分钟                   | **约 10 分钟，本机 10 秒** | 约 1–5 分钟（看上行带宽）   |
 
 真要在本地出桌面/手机包：`npm run release:local`（`--skip-desktop` / `--skip-mobile` 可挑）；要整条 CI 链路：`npm run ship:npm -- --tag` 或直接推 `v*` tag。
 
