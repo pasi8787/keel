@@ -105,6 +105,11 @@ function executableEntryMode({ name, magic }) {
 	return name.startsWith(BIN_ROOT) && isPosixExecutable(magic) ? EXECUTABLE_MODE : undefined;
 }
 
+/** 包内某条目该写进 tar 头的权限位（0755 / 0644）；与校验用的是同一套「可执行」判定。 */
+export function entryModeFor(name, magic) {
+	return executableEntryMode({ name, magic }) ?? 0o644;
+}
+
 function writeMode(buffer, headerOffset, mode) {
 	buffer.write(mode.toString(8).padStart(7, "0"), headerOffset + 100, "latin1");
 	buffer[headerOffset + 107] = 0;

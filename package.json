@@ -100,6 +100,7 @@
 		"apk:all:runtime": "npm --prefix mobile run apk:all:runtime",
 		"release:local": "node scripts/release-local.mjs",
 		"release:npm": "node scripts/publish-npm.mjs",
+		"ship:npm": "node scripts/ship-npm.mjs",
 		"release:check": "node scripts/check-release-assets.mjs",
 		"release:check:npm": "node scripts/check-npm-version.mjs",
 		"release:pins": "node scripts/check-release-pins.mjs",

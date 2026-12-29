@@ -4,6 +4,7 @@ import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { capture, npmCall, publishArgv, runCollect } from "./lib/npm-cli.mjs";
 import { packAndNormalize, PackageError } from "./lib/npm-pack.mjs";
+import { packNpmFast } from "./lib/npm-fast-pack.mjs";
 import { describeNpmTarball } from "./lib/npm-tarball.mjs";
 
 const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), "..");
@@ -18,6 +19,7 @@ const otp = value("--otp") ?? process.env.NPM_OTP ?? "";
 const dryRun = args.includes("--dry-run");
 const allowDirty = args.includes("--allow-dirty");
 const skipBuild = args.includes("--skip-build");
+const fastPack = args.includes("--fast-pack");
 const outDir = value("--out");
 const STAGED_WAIT_MS = Number(process.env.NPM_STAGED_WAIT_MS ?? 6 * 60 * 1000);
 
@@ -102,7 +104,13 @@ async function main() {
 	const destination = outDir ? resolve(repoRoot, outDir) : mkdtempSync(join(tmpdir(), "pi-npm-pack-"));
 	let packed;
 	try {
-		packed = await packAndNormalize({ root: repoRoot, destination });
+		const packStarted = performance.now();
+		packed = fastPack
+			? await packNpmFast({ root: repoRoot, destination })
+			: await packAndNormalize({ root: repoRoot, destination });
+		console.log(
+			`  打包用时 ${((performance.now() - packStarted) / 1000).toFixed(1)}s（${fastPack ? "fast-pack：自算清单 + 单次 tar" : "npm pack + 归一化"}）`,
+		);
 	} catch (error) {
 		fail(error instanceof PackageError ? error.message : String(error));
 	}
