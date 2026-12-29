@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -159,13 +159,30 @@ describe("npm 打包文件清单（自算，替代 npm pack 的 16 秒扫描）"
 		expect(list).toEqual([...list].sort());
 	});
 
-	it("真实仓库：清单与 npm pack 对齐（当前 2116 个文件），没有漏打包的入口", () => {
+	it("真实仓库：files 字段里存在的条目都在清单里，且带上了常驻文件", () => {
 		const pkg = JSON.parse(readFileSync(join(repoRoot, "package.json"), "utf8"));
 		const list = expandNpmFileList({ root: repoRoot, pkg });
-		for (const required of ["package.json", "bin/keel.mjs", "dist/server/index.js", "web/dist/index.html"]) {
-			expect(list, `清单里缺 ${required}`).toContain(required);
+		const set = new Set(list);
+		// package.json 与 bin 入口是仓库里常驻的；dist/ 这类构建产物只在跑过 build 之后才有，按需断言
+		for (const required of ["package.json", "bin/keel.mjs"]) {
+			expect(set.has(required), `清单里缺 ${required}`).toBe(true);
 		}
-		expect(list.length).toBeGreaterThan(2000);
+		// 本地产物在就跟着断言，CI 的干净 checkout 里跳过（别把「没构建」判成打包漏件）
+		for (const built of ["dist/server/index.js", "web/dist/index.html"]) {
+			if (!existsSync(join(repoRoot, built))) continue;
+			expect(set.has(built), `清单里缺 ${built}`).toBe(true);
+		}
+		// 每个落到磁盘上的 files 条目都必须被清单覆盖
+		const missingFromList: string[] = [];
+		for (const raw of pkg.files ?? []) {
+			const clean = String(raw).split("./").join("").replace(/\/+$/, "");
+			if (!clean || clean.includes("*") || clean.includes("{")) continue;
+			if (existsSync(join(repoRoot, clean)) && !list.some((path) => path === clean || path.startsWith(`${clean}/`))) {
+				missingFromList.push(clean);
+			}
+		}
+		expect(missingFromList, "files 字段里这些条目没进清单").toEqual([]);
+		expect(list.length).toBeGreaterThan(50);
 	});
 });
 

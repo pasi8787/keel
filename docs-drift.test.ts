@@ -49,6 +49,24 @@ const CODE_ROOTS = [
 ];
 const PATH_IN_CODE_RE = /^[A-Za-z0-9_@./-]+\.(?:ts|tsx|mts|cts|js|mjs|cjs|json|md|css|html|yml|yaml)$/;
 
+/**
+ * 构建产物与下载件不算「仓库路径」：干净的 checkout（CI 的 unit job）里它们本来就不存在，
+ * 文档里提到它们是正常的（比如「服务读 dist/server/index.js」），别为此报红。
+ */
+const BUILD_OUTPUT_PREFIXES = [
+	"dist/",
+	"web/dist/",
+	"release/",
+	"release-portable/",
+	"bin/ffmpeg/",
+	"bin/desktop-codec/",
+	"bin/device-p2p/",
+];
+
+function isBuildOutput(value: string): boolean {
+	return BUILD_OUTPUT_PREFIXES.some((prefix) => value.startsWith(prefix));
+}
+
 function readDoc(rel: string): string {
 	return readFileSync(join(ROOT, rel), "utf8");
 }
@@ -84,6 +102,7 @@ describe("文档漂移守卫", () => {
 				const value = span.trim();
 				if (!CODE_ROOTS.some((root) => value.startsWith(`${root}/`))) continue;
 				if (!PATH_IN_CODE_RE.test(value)) continue;
+				if (isBuildOutput(value)) continue;
 				if (!existsSync(resolve(ROOT, value))) missing.push(`${doc} → ${value}`);
 			}
 		}
