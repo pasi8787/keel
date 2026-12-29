@@ -48,6 +48,8 @@ export async function freeLocalPort(): Promise<number> {
 export interface IsolatedKeelServer {
 	baseUrl: string;
 	token: string;
+	/** 本次隔离根目录；`reuseRootDir` 场景下不自动删，由调用方负责清理。 */
+	rootDir: string;
 	dataDir: string;
 	agentDir: string;
 	workDir: string;
@@ -66,6 +68,17 @@ export interface IsolatedKeelServerOptions {
 	env?: Record<string, string>;
 	/** 工作目录里的种子文件（默认写一份 README.md）。 */
 	seedFiles?: Record<string, string>;
+	/**
+	 * 复用上一次的根目录（真机「重启后再打开」场景）：`data/agent/work` 原样保留，
+	 * 端口与口令仍然每次新拿。此时**不**重写 `client-state.json` 与种子文件（否则会把
+	 * 上次跑出来的会话/设置覆盖掉），临时目录也交给调用方清理（见返回的 `rootDir`）。
+	 */
+	reuseRootDir?: string;
+	/**
+	 * 停服务时**不删**根目录（「待会儿还要用同一份数据重启」的场景，配合下一次的 `reuseRootDir`）——
+	 * 此时根目录交给调用方清理（见返回的 `rootDir`）。
+	 */
+	keepFiles?: boolean;
 }
 
 /**
@@ -76,17 +89,21 @@ export async function startIsolatedKeelServer(opts: IsolatedKeelServerOptions): 
 	assertBuiltArtifactsExist();
 	const providerId = opts.providerId ?? "mock";
 	const models = opts.models ?? [{ id: "mock-gpt", name: "Mock GPT" }];
-	const rootDir = fs.mkdtempSync(path.join(os.tmpdir(), "keel-real-env-"));
+	const reuse = Boolean(opts.reuseRootDir);
+	const keepOnStop = reuse || opts.keepFiles === true;
+	const rootDir = opts.reuseRootDir ?? fs.mkdtempSync(path.join(os.tmpdir(), "keel-real-env-"));
 	const dataDir = path.join(rootDir, "data");
 	const agentDir = path.join(rootDir, "agent");
 	const workDir = path.join(rootDir, "work");
 	fs.mkdirSync(dataDir, { recursive: true });
 	fs.mkdirSync(agentDir, { recursive: true });
 	fs.mkdirSync(workDir, { recursive: true });
-	for (const [rel, content] of Object.entries(opts.seedFiles ?? { "README.md": "# Real-Env Workspace\n" })) {
-		const target = path.join(workDir, rel);
-		fs.mkdirSync(path.dirname(target), { recursive: true });
-		fs.writeFileSync(target, content);
+	if (!reuse) {
+		for (const [rel, content] of Object.entries(opts.seedFiles ?? { "README.md": "# Real-Env Workspace\n" })) {
+			const target = path.join(workDir, rel);
+			fs.mkdirSync(path.dirname(target), { recursive: true });
+			fs.writeFileSync(target, content);
+		}
 	}
 
 	const token = "real-env-token";
@@ -113,11 +130,14 @@ export async function startIsolatedKeelServer(opts: IsolatedKeelServerOptions): 
 		JSON.stringify({ defaultProvider: providerId, defaultModel: models[0].id, defaultProviderId: providerId }),
 	);
 	// Keel 全局默认模型存在服务端 client-state（`__settings__`），新建草稿会话优先读这里。
+	// 复用根目录时不重写：那会把上一次跑出来的会话列表/设置覆盖掉。
 	const defaultModelRef = `${providerId}/${models[0].id}`;
-	fs.writeFileSync(
-		path.join(dataDir, "client-state.json"),
-		JSON.stringify({ __settings__: { defaultModel: defaultModelRef, defaultModels: { pi: defaultModelRef } } }),
-	);
+	if (!reuse) {
+		fs.writeFileSync(
+			path.join(dataDir, "client-state.json"),
+			JSON.stringify({ __settings__: { defaultModel: defaultModelRef, defaultModels: { pi: defaultModelRef } } }),
+		);
+	}
 
 	const logFile = path.join(dataDir, "server.log");
 	const logFd = fs.openSync(logFile, "a");
@@ -161,6 +181,8 @@ export async function startIsolatedKeelServer(opts: IsolatedKeelServerOptions): 
 			}
 		}
 		fs.closeSync(logFd);
+		// 复用/保留根目录时不删（下一次重启还要读它），由用例自己清。
+		if (keepOnStop) return;
 		// Windows 下文件句柄释放稍滞后，重试删除临时目录；失败不阻塞测试退出（系统临时目录自清理）。
 		for (let i = 0; i < 5; i++) {
 			try {
@@ -176,7 +198,7 @@ export async function startIsolatedKeelServer(opts: IsolatedKeelServerOptions): 
 		try {
 			const res = await fetch(`${baseUrl}/api/health`);
 			if (res.ok) {
-				return { baseUrl, token, dataDir, agentDir, workDir, logFile, pid: child.pid, stop };
+				return { baseUrl, token, rootDir, dataDir, agentDir, workDir, logFile, pid: child.pid, stop };
 			}
 		} catch {
 			// not ready yet
