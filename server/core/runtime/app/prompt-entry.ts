@@ -1,7 +1,7 @@
 import { createSessionEditor, type EditSessionHost } from "../adapters/sdk/session-edits.js";
 import type { AttachmentsPort } from "../contracts/attachments.js";
 import type { SlashCommandActions, SlashCommandsPort, SlashThinkingLevel } from "../contracts/commands.js";
-import type { TurnInput } from "../contracts/session.js";
+import type { TurnInput, TurnSubmitVerdict } from "../contracts/session.js";
 import type { Conversation, ConversationRegistry } from "../kernel/conversation/index.js";
 import type { TransportPort } from "../contracts/ports.js";
 import type { WorkspacePort } from "../contracts/files.js";
@@ -32,7 +32,7 @@ export interface PromptEntryDeps {
 
 	markPrompted?(conversationId: string): void;
 
-	feedTurn(input: string | TurnInput, queue?: boolean, target?: Conversation): Promise<void>;
+	feedTurn(input: string | TurnInput, queue?: boolean, target?: Conversation): Promise<void | TurnSubmitVerdict>;
 
 	drainParked?(conversationId: string): Promise<boolean>;
 
@@ -63,7 +63,7 @@ export interface PromptEntry {
 		queue?: boolean,
 		clientId?: string,
 		controllerId?: string,
-	): Promise<void>;
+	): Promise<TurnSubmitVerdict>;
 
 	submitTo(
 		conv: Conversation,
@@ -71,7 +71,7 @@ export interface PromptEntry {
 		attachments?: readonly PromptAttachment[],
 		queue?: boolean,
 		opts?: { clientId?: string; controllerId?: string },
-	): Promise<void>;
+	): Promise<TurnSubmitVerdict>;
 
 	startNewChat(botId?: string, allowReuse?: boolean, botName?: string, ephemeral?: boolean): Conversation | undefined;
 	publishNewChat(forceFull?: boolean): void;
@@ -163,10 +163,10 @@ export function createPromptEntry(deps: PromptEntryDeps): PromptEntry {
 		queue?: boolean,
 		clientId?: string,
 		controllerId?: string,
-	): Promise<void> {
+	): Promise<TurnSubmitVerdict> {
 		if (deps.currentCwd && !deps.currentCwd()) {
 			notice("error", "请先打开一个项目再开始对话。", "Please open a project before starting a conversation.");
-			return;
+			return { ok: false, error: "no project is open" };
 		}
 		const active = deps.registry.activeConv();
 		if (active?.meta.readOnly) {
@@ -175,10 +175,10 @@ export function createPromptEntry(deps: PromptEntryDeps): PromptEntry {
 				"本会话为只读会话（仅供查看），不能继续发送消息。",
 				"Bot transcripts are inspection-only outside their execution capability",
 			);
-			return;
+			return { ok: false, error: `conversation ${active.id} is read-only` };
 		}
-		if (await execSlash(text)) return;
-		if (deps.dispatchDelegate && (await deps.dispatchDelegate(text))) return;
+		if (await execSlash(text)) return { ok: true };
+		if (deps.dispatchDelegate && (await deps.dispatchDelegate(text))) return { ok: true };
 		const prepared = await prepareTurn(text, attachments);
 		if (active && deps.registry.activeConv()?.id !== active.id) {
 			notice(
@@ -186,7 +186,7 @@ export function createPromptEntry(deps: PromptEntryDeps): PromptEntry {
 				"处理附件期间已切换对话，已取消本次发送",
 				"Conversation changed while preparing attachments; message send cancelled",
 			);
-			return;
+			return { ok: false, error: "conversation changed while preparing attachments" };
 		}
 
 		if (active) deps.markPrompted?.(active.id);
@@ -196,7 +196,7 @@ export function createPromptEntry(deps: PromptEntryDeps): PromptEntry {
 			...(clientId ? { clientId } : {}),
 			controllerId: controllerId ?? deps.clientId,
 		};
-		await deps.feedTurn(turnInput, queue);
+		return (await deps.feedTurn(turnInput, queue)) ?? { ok: true };
 	}
 
 	async function submitTo(
@@ -205,8 +205,8 @@ export function createPromptEntry(deps: PromptEntryDeps): PromptEntry {
 		attachments?: readonly PromptAttachment[],
 		queue?: boolean,
 		opts?: { clientId?: string; controllerId?: string },
-	): Promise<void> {
-		if (deps.isDisposed()) return;
+	): Promise<TurnSubmitVerdict> {
+		if (deps.isDisposed()) return { ok: false, error: "core: client runtime is disposed" };
 		if (conv.meta.readOnly) {
 			throw new Error("本会话为只读会话（仅供查看），不能继续发送消息");
 		}
@@ -218,7 +218,7 @@ export function createPromptEntry(deps: PromptEntryDeps): PromptEntry {
 			...(opts?.clientId ? { clientId: opts.clientId } : {}),
 			controllerId: opts?.controllerId ?? deps.clientId,
 		};
-		await deps.feedTurn(turnInput, queue, conv);
+		return (await deps.feedTurn(turnInput, queue, conv)) ?? { ok: true };
 	}
 
 	async function execSlash(text: string): Promise<boolean> {
@@ -230,7 +230,9 @@ export function createPromptEntry(deps: PromptEntryDeps): PromptEntry {
 				if (deps.isDisposed()) return false;
 				return startNewChat() !== undefined;
 			},
-			prompt: (next) => submit(next),
+			prompt: async (next) => {
+				await submit(next);
+			},
 			setCwd: async (path) => {
 				try {
 					await deps.workspace().setCwd(path);

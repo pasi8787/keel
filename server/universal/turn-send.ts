@@ -6,6 +6,7 @@ import type { TurnContextNote } from "../core/runtime/contracts/turn-context.js"
 import { resolveToolBridgeConfig } from "../tool-bridge-settings.js";
 import type { PromptAttachment, ToolBridgeEngineId } from "../../shared/protocol.js";
 import type { AgentEventSink, BaseAgentDriver } from "./driver-base.js";
+import type { TurnSubmitVerdict } from "../core/runtime/contracts/session.js";
 import { internalMcpRegistry, type InternalMcpToolDef } from "./internal-mcp.js";
 import type { ActiveUniversalTurn } from "./turn-plan.js";
 import type { UniversalConversation } from "./universal-types.js";
@@ -46,7 +47,7 @@ export interface TurnSendInput {
 	effectiveRebuiltContext: string;
 }
 
-export async function sendTurnPrompt(host: UniversalTurnSendHost, input: TurnSendInput): Promise<void> {
+export async function sendTurnPrompt(host: UniversalTurnSendHost, input: TurnSendInput): Promise<TurnSubmitVerdict> {
 	const { conv, turn, driver, sink, isCurrent, isReachable } = input;
 	let internalMcpToken: string | null = null;
 	let releaseInternalTools: (() => void) | null = null;
@@ -116,11 +117,13 @@ export async function sendTurnPrompt(host: UniversalTurnSendHost, input: TurnSen
 		);
 
 		host.commitTurnContext(conv.id, claimBriefing);
+		return { ok: true };
 	} catch (err: unknown) {
-		if (!isCurrent()) return;
 		const msg = err instanceof Error ? err.message : String(err);
+		if (!isCurrent()) return { ok: false, error: `本轮被接管或停止（未起轮）：${msg}` };
 		host.emitNotice("error", `驱动执行异常: ${msg}`, `Driver execution error: ${msg}`);
 		host.finalizeTurn(turn);
+		return { ok: false, error: msg };
 	} finally {
 		if (internalMcpToken) {
 			internalMcpRegistry.unregister(internalMcpToken);

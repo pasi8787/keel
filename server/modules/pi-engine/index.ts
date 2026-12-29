@@ -213,8 +213,8 @@ export function createPiEngine(deps: PiEngineDeps): EngineService {
 		pluginToolSync: () => createCorePluginToolSync(),
 
 		compactionMarker: {
-			mark: async (file, state) => {
-				await compactionSidecar.mark(file, state);
+			mark: (file, state) => {
+				compactionSidecar.markSync(file, state);
 			},
 			finish: (file) => {
 				compactionSidecar.finish(file);

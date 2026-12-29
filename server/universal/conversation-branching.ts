@@ -4,6 +4,7 @@ import type { PromptAttachment, ServerMessage } from "../../shared/protocol.js";
 import type { BaseAgentDriver } from "./driver-base.js";
 import type { UniversalSessionStore } from "./session-store.js";
 import { rollbackUniversalSession, type TranscriptEditHost } from "./transcript-edits.js";
+import type { TurnSubmitVerdict } from "../core/runtime/contracts/session.js";
 import type { ActiveUniversalTurn } from "./turn-plan.js";
 import type { UniversalConversation } from "./universal-types.js";
 
@@ -27,7 +28,7 @@ export interface ConversationBranchingHost {
 		targetConv?: UniversalConversation,
 		rebuiltContext?: string,
 		clientId?: string,
-	): Promise<void>;
+	): Promise<void | TurnSubmitVerdict>;
 	refreshSessions(): Promise<void>;
 	resolveConversationAcrossProjects(id: string): { conv?: UniversalConversation; cwd?: string };
 	settleTranscript(conv: UniversalConversation, resetDriver: boolean): Promise<void>;

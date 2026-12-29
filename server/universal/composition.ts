@@ -11,6 +11,7 @@ import type {
 	ToolBridgeEngineId,
 } from "../../shared/protocol.js";
 
+import type { TurnSubmitVerdict } from "../core/runtime/contracts/session.js";
 import { PlanStore } from "../core/runtime/domains/goals/plan-store.js";
 import { hasUniversalHistoryRow } from "./session-rows.js";
 import { FilesService } from "../files-service.js";
@@ -167,7 +168,7 @@ export interface UniversalSessionCompositionHost {
 		targetConv?: UniversalConversation,
 		rebuiltContext?: string,
 		clientId?: string,
-	): Promise<void>;
+	): Promise<void | TurnSubmitVerdict>;
 	setModel(modelId: string): Promise<void>;
 	setCwd(path: string): Promise<void>;
 	setThinking(level: string): void;
@@ -402,7 +403,9 @@ export function composeUniversalSession(
 		emit: (msg) => host.send(msg),
 		cwd: () => host.cwd,
 		newChat: () => host.newChat(),
-		prompt: (text) => host.prompt(text),
+		prompt: async (text) => {
+			await host.prompt(text);
+		},
 		setModel: (id) => host.setModel(id),
 		setCwd: (path) => host.setCwd(path),
 		setThinking: (level) => host.setThinking(level),

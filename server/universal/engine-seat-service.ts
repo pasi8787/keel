@@ -2,6 +2,7 @@ import { existsSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { PlanStore } from "../core/runtime/domains/goals/plan-store.js";
 import type { DispatchSession, EngineService } from "../engine-service.js";
+import type { TurnSubmitVerdict } from "../core/runtime/contracts/session.js";
 import type {
 	AgentEngineCapabilities,
 	ClientMessage,
@@ -328,8 +329,9 @@ export abstract class EngineSeatService implements EngineService {
 			const conversationId = this.sessions.get(clientId)?.activeConversationId() ?? "";
 			const turn = cs.prompt(text);
 			const signal = opts.signal;
+			let verdict: void | TurnSubmitVerdict | undefined;
 			if (!signal) {
-				await turn;
+				verdict = await turn;
 			} else {
 				const stopTurn = (): void => {
 					void Promise.resolve(cs.abort?.()).catch(() => {});
@@ -337,10 +339,17 @@ export abstract class EngineSeatService implements EngineService {
 				if (signal.aborted) stopTurn();
 				else signal.addEventListener("abort", stopTurn, { once: true });
 				try {
-					await turn;
+					verdict = await turn;
 				} finally {
 					signal.removeEventListener("abort", stopTurn);
 				}
+			}
+			// 提交面把「这一轮没进去」变成了通知，结论只有它自己知道；不取回来回执会把没起轮记成已完成（#1270）。
+			if (verdict && verdict.ok === false) {
+				return {
+					ok: false,
+					error: verdict.error || pick(L, "起轮失败（这一轮没有开始）", "The turn did not start (failed to begin)"),
+				};
 			}
 			return { ok: true, conversationId, sessionFile: conversationId };
 		} catch (error) {

@@ -33,6 +33,7 @@ import type { SessionRegistry } from "./session-registry.js";
 import { createEngineSessionRegistry } from "./engine-sessions.js";
 import { createCommunicationHost } from "./communication-host.js";
 import { clearManualCompaction, hasManualCompaction, peekManualCompaction } from "./manual-compaction.js";
+import { shouldResumeAfterCompaction, takeCompactionExternalInput } from "./session-compaction.js";
 import type { Conversation } from "../kernel/conversation/index.js";
 import { CoreEngineNotReadyError } from "../contracts/core-engine-errors.js";
 import type { ServerLang } from "../i18n.js";
@@ -236,7 +237,18 @@ export function assembleClient(ctx: ClientAssemblyContext): {
 		}
 
 		const drained = await runtime.drainParkedPrompts(conv.id);
-		if (compacted && request.resume && !drained) resumeAfterCompaction(conv);
+		// 本轮压缩里已经收到过新输入（用户消息 / 定时唤醒 / 旁述）：方向已经交出去了，
+		// 不再按旧 checkpoint 自动续接；用户那一轮跑得快慢都不能改变这个判断（#1272）。
+		const tookInput = takeCompactionExternalInput(conv);
+		if (
+			shouldResumeAfterCompaction({
+				compacted,
+				resume: request.resume === true,
+				drained,
+				tookInput,
+			})
+		)
+			resumeAfterCompaction(conv);
 	};
 
 	const resumeAfterCompaction = (conv: Conversation): void => {

@@ -1,4 +1,5 @@
 import type { AgentTurnMeta } from "./driver-base.js";
+import type { TurnSubmitVerdict } from "../core/runtime/contracts/session.js";
 import { normalizePathKey } from "../client-state.js";
 import {
 	acpSubagentCardId,
@@ -56,7 +57,7 @@ export interface TurnFinalizeHost {
 		mode?: string,
 		clientId?: string,
 		controllerId?: string,
-	): Promise<void> | void;
+	): Promise<void | TurnSubmitVerdict> | void;
 }
 
 export function finalizeUniversalTurn(host: TurnFinalizeHost, turn: ActiveUniversalTurn, meta?: AgentTurnMeta): void {

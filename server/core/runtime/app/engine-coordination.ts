@@ -8,6 +8,7 @@ import type { DispatchSession } from "../engine-service.js";
 import type { ServerMessage } from "../../../../shared/protocol.js";
 import { findSessionOwner as findElsewhereSessionOwner } from "./engine-elsewhere.js";
 import { normalizePathKey } from "../projects-schema.js";
+import { sessionIdFromSessionFile } from "../subagent-link.js";
 import type { TranscriptClaims } from "./transcript-claims.js";
 
 export function findSessionOwner(
@@ -280,8 +281,9 @@ export async function chatFromScheduler(
 		}
 		const turn = cs.prompt(text);
 		const signal = opts.signal;
+		let verdict: Awaited<ReturnType<DispatchSession["prompt"]>> | undefined;
 		if (!signal) {
-			await turn;
+			verdict = await turn;
 		} else {
 			const stopTurn = (): void => {
 				void Promise.resolve(cs.abort?.()).catch(() => {});
@@ -289,10 +291,15 @@ export async function chatFromScheduler(
 			if (signal.aborted) stopTurn();
 			else signal.addEventListener("abort", stopTurn, { once: true });
 			try {
-				await turn;
+				verdict = await turn;
 			} finally {
 				signal.removeEventListener("abort", stopTurn);
 			}
+		}
+		// 提交面把「会话打不开 / 被拒收」这类起轮失败吞成了通知，只有它自己知道那一轮其实没进去；
+		// 不把结论取回来，调度回执就会把「没起轮」记成「已完成」（#1270）。
+		if (verdict && verdict.ok === false) {
+			return { ok: false, error: verdict.error || "起轮失败（这一轮没有开始）" };
 		}
 		const sessionFile = conv?.meta.sessionFile;
 		if (sessionFile && taskTitle) {
@@ -363,6 +370,33 @@ export interface WakeReceipt {
 	error?: string;
 }
 
+/**
+ * 按对话 UUID 找出「正在运行、转录确实在盘上、且在同一项目」的活会话。
+ *
+ * 三条同时成立才算数：跨项目同 UUID、已关闭的会话、没有转录的会话都不算 ——
+ * 认不准就宁可不投（调用方按失败处理），也不把别的会话当成原会话去投（#1271）。
+ */
+function liveConversationsById(
+	runtimes: ReadonlyMap<string, ClientRuntime>,
+	conversationId: string,
+	cwd: string,
+): Array<{ runtime: ClientRuntime; conv: Conversation }> {
+	const id = String(conversationId ?? "").trim();
+	if (!id) return [];
+	const cwdKey = cwd ? normalizePathKey(cwd) : "";
+	const matches: Array<{ runtime: ClientRuntime; conv: Conversation }> = [];
+	for (const runtime of runtimes.values()) {
+		const conv = runtime.registry.get(id);
+		if (!conv) continue;
+		const file = String(conv.meta.sessionFile ?? "").trim();
+		if (!file || !existsSync(file)) continue;
+		const convCwd = String(conv.meta.cwd ?? "").trim();
+		if (cwdKey && (!convCwd || normalizePathKey(convCwd) !== cwdKey)) continue;
+		matches.push({ runtime, conv });
+	}
+	return matches;
+}
+
 export async function wakeConversation(
 	deps: {
 		isQuiesced: () => boolean;
@@ -401,6 +435,31 @@ export async function wakeConversation(
 		const conv = runtime?.registry.get(owner.conversationId);
 		if (runtime && conv) return settle(runtime, conv, false);
 	}
+	const cwd = String(opts.cwd ?? "").trim();
+	if (sessionFile) {
+		// 记录里的转录地址会过时（改名 / 压缩换文件 / 升级迁移），对话 UUID 却是稳定的。
+		// 按 UUID 在同一项目里唯一确认到活会话后，直接投递给它现在的持有者，回执带上当前地址，
+		// 由调用方按「原对话地址回填」规则纠正旧路径（#1271）。
+		// 认不出唯一一条就明确失败：不拿别的会话顶替，也不绕过转录互斥去重开同一个文件。
+		const live = liveConversationsById(deps.runtimes, conversationId, cwd);
+		if (live.length > 1) {
+			return {
+				ok: false,
+				error: `对话 id「${conversationId}」在本引擎的 ${live.length} 个运行中客户端里都存在，无法唯一确认是哪一条（防串台）；请在定时任务面板重新绑定原对话`,
+			};
+		}
+		const single = live[0];
+		if (single) {
+			const recordedId = sessionIdFromSessionFile(sessionFile);
+			if (!recordedId || recordedId.toLowerCase() !== String(conversationId).toLowerCase()) {
+				return {
+					ok: false,
+					error: `转录地址与对话 id 不一致，无法确认是同一条会话（防串台）：${sessionFile}`,
+				};
+			}
+			return settle(single.runtime, single.conv, false);
+		}
+	}
 	if (!sessionFile) {
 		const matches: Array<{ runtime: ClientRuntime; conv: Conversation }> = [];
 		for (const runtime of deps.runtimes.values()) {
@@ -421,7 +480,6 @@ export async function wakeConversation(
 		if (!existsSync(sessionFile)) return { ok: false, error: `转录文件不存在：${sessionFile}` };
 		const safe = String(opts.taskId ?? "task").replace(/[^A-Za-z0-9_-]/g, "") || "task";
 		const clientId = `scheduler:wake-${safe}`;
-		const cwd = String(opts.cwd ?? "").trim();
 		const cs = await deps.attach(clientId, () => {});
 		if (cwd && cs.cwd !== cwd) await cs.setCwd(cwd);
 		const runtime = deps.runtimes.get(clientId);

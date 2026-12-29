@@ -269,7 +269,9 @@ export function createDispatchHandlers(runtime: DispatchRuntime): DispatchAssemb
 		options: runtime.options,
 		registry: runtime.registry,
 		openConversation: () => runtime.createConversation().id,
-		feed: (promptText) => runtime.feedTurn(promptText),
+		feed: async (promptText) => {
+			await runtime.feedTurn(promptText);
+		},
 		flushSnapshot: () => runtime.publisher.request(),
 	});
 

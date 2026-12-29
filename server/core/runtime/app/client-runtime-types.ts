@@ -18,7 +18,7 @@ import type { ChatModeState, PresetState } from "../domains/tools/index.js";
 import type { DispatchHandlers } from "../adapters/wire/index.js";
 import type { DispatchSession } from "../engine-service.js";
 import type { WorktreeInfo } from "../../../../shared/protocol.js";
-import type { TurnInput } from "../contracts/session.js";
+import type { TurnInput, TurnSubmitVerdict } from "../contracts/session.js";
 import type { ComposerDraftsStore } from "../composer-drafts.js";
 import type { Conversation, ConversationInit, ConversationRegistry } from "../kernel/conversation/index.js";
 import type { SnapshotProductBuilder, SnapshotPublisher } from "../domains/snapshots/index.js";
@@ -221,7 +221,7 @@ export interface DispatchRuntime {
 	currentWorktreeInfo(): WorktreeInfo | null;
 	setWorktreeInfo(info: WorktreeInfo | null): void;
 
-	feedTurn(input: string | TurnInput, queue?: boolean, target?: Conversation): Promise<void>;
+	feedTurn(input: string | TurnInput, queue?: boolean, target?: Conversation): Promise<TurnSubmitVerdict>;
 	removeQueued(kind: "steer" | "followUp", text: string, index?: number, id?: string): Promise<void>;
 
 	drainParkedPrompts(conversationId: string): Promise<boolean>;

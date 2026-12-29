@@ -1,5 +1,5 @@
 ﻿import type { AttachmentsPort } from "../contracts/attachments.js";
-import type { TurnInput, TurnPromptDisposition } from "../contracts/session.js";
+import type { TurnInput, TurnPromptDisposition, TurnSubmitVerdict } from "../contracts/session.js";
 import type { TransportPort } from "../contracts/ports.js";
 import type { Conversation, ConversationRegistry, QueueKind } from "../kernel/conversation/index.js";
 import type { TurnRunner } from "../domains/turns/index.js";
@@ -8,6 +8,7 @@ import { PromptIdempotencyGate } from "../../../../shared/prompt-idempotency.js"
 import { splitQuotedPrompt } from "../../../../shared/text-quote.js";
 import { applyPromptAutoTitle } from "./host-frames.js";
 import { isCompactionRejection, PromptParking } from "./prompt-parking.js";
+import { noteCompactionExternalInput } from "./session-compaction.js";
 import { TurnGatedError, turnGateOf } from "../domains/turns/index.js";
 import type { SessionRegistry } from "./session-registry.js";
 
@@ -68,18 +69,21 @@ export class TurnSubmission {
 	private readonly parking = new PromptParking();
 	private readonly interrupting = new Set<string>();
 	private readonly idempotency = new PromptIdempotencyGate();
+	private readonly draining = new Map<string, Promise<boolean>>();
 
 	constructor(private readonly options: TurnSubmissionOptions) {}
 
-	async submit(input: string | TurnInput, queue?: boolean, target?: Conversation): Promise<void> {
-		if (this.options.isDisposed()) return;
+	async submit(input: string | TurnInput, queue?: boolean, target?: Conversation): Promise<TurnSubmitVerdict> {
+		if (this.options.isDisposed()) return { ok: false, error: "core: client runtime is disposed" };
 		const turn = typeof input === "string" ? { text: input, visibleText: input } : input;
 		const conv = target ?? this.options.registry.activeConv() ?? this.options.createConversation();
 		if (turnGateOf(conv) === "compacting") {
+			// 压缩期间收到的输入会压后再投：它已经算「接管了方向」，收尾时不再自动续接旧 checkpoint。
+			noteCompactionExternalInput(conv);
 			this.parking.park(conv.id, turn, this.options.transport);
-			return;
+			return { ok: true };
 		}
-		if (!this.idempotency.claim(conv.id, turn.clientId)) return;
+		if (!this.idempotency.claim(conv.id, turn.clientId)) return { ok: true };
 		this.options.turnInFlight.add(conv.id);
 		applyPromptAutoTitle(conv, turn.visibleText ?? turn.text);
 		this.options.pushConversations();
@@ -114,13 +118,18 @@ export class TurnSubmission {
 				deliverAs: kind,
 				onDisposition: recorder.onDisposition,
 			});
+			return { ok: true };
 		} catch (error) {
 			recorder?.clearPending();
 			if (isCompactionRejection(error) || error instanceof TurnGatedError) {
 				this.idempotency.release(conv.id, turn.clientId);
+				noteCompactionExternalInput(conv);
 				this.parking.park(conv.id, turn, this.options.transport);
-			} else if (this.options.onTurnError) this.options.onTurnError(conv.id, error);
+				return { ok: true };
+			}
+			if (this.options.onTurnError) this.options.onTurnError(conv.id, error);
 			else console.error("[core] turn failed:", error);
+			return { ok: false, error: error instanceof Error ? error.message : String(error) };
 		} finally {
 			this.options.turnInFlight.delete(conv.id);
 			this.options.flushConversation(conv);
@@ -129,10 +138,25 @@ export class TurnSubmission {
 
 	/** 取走本次压缩期攒下的输入并重投；返回是否真的排空了一条（调用方据此决定要不要自动续接）。 */
 	async drainParked(conversationId: string): Promise<boolean> {
+		// 同一次压缩的排空点有两处（`compaction_end` 订阅与手动压缩收尾），共用同一个结果：
+		// 否则第二次看到队列已空就当成「没有新输入」，压缩收尾会再自动续接一轮旧任务（#1272）。
+		const inflight = this.draining.get(conversationId);
+		if (inflight) return inflight;
+		const running = this.drainParkedOnce(conversationId);
+		this.draining.set(conversationId, running);
+		try {
+			return await running;
+		} finally {
+			if (this.draining.get(conversationId) === running) this.draining.delete(conversationId);
+		}
+	}
+
+	private async drainParkedOnce(conversationId: string): Promise<boolean> {
 		const conv = this.options.registry.get(conversationId);
 		if (!conv || turnGateOf(conv) !== "open" || this.options.isDisposed()) return false;
 		const input = this.parking.take(conversationId);
 		if (!input) return false;
+		noteCompactionExternalInput(conv);
 		await this.submit(input, undefined, conv);
 		return true;
 	}
@@ -146,6 +170,7 @@ export class TurnSubmission {
 		const conv = this.options.registry.get(conversationId);
 		if (!conv || turnGateOf(conv) === "closed") return false;
 		const turn = typeof input === "string" ? { text: input, visibleText: input } : input;
+		noteCompactionExternalInput(conv);
 		this.parking.park(conversationId, turn, this.options.transport);
 		return true;
 	}

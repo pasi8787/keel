@@ -71,6 +71,17 @@ export interface TurnStartOptions {
 
 export type TurnPromptDisposition = "started" | "queued" | "handled";
 
+/**
+ * 一条输入提交的受理结论。
+ *
+ * `ok:false` 只表示**这一轮没有进去**（会话打不开 / 被引擎拒收 / 提交前就放弃了），
+ * 用于外部发起方如实报失败（定时任务的回执就是这么来的）；进来之后的模型错误不属于这里。
+ */
+export interface TurnSubmitVerdict {
+	ok: boolean;
+	error?: string;
+}
+
 export interface TurnEvents {
 	onStreamingChanged?(conversationId: ConversationId, streaming: boolean, at: number): void;
 

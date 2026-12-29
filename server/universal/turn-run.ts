@@ -14,6 +14,7 @@ import type { AgentEventSink, AgentTurnMeta, BaseAgentDriver } from "./driver-ba
 import { planAfterFailedInject, planIngest, type ActiveUniversalTurn, type TurnOpenPlan } from "./turn-plan.js";
 import { runSlashTurn, type UniversalSlashHost } from "./turn-slash.js";
 import { sendTurnPrompt, type UniversalTurnSendHost } from "./turn-send.js";
+import type { TurnSubmitVerdict } from "../core/runtime/contracts/session.js";
 import { createUniversalTurnSink, type UniversalTurnSinkHost } from "./turn-sink.js";
 import {
 	createAttachmentUiMessages,
@@ -55,7 +56,7 @@ export interface UniversalTurnRunHost {
 		queue?: boolean,
 		targetConv?: UniversalConversation,
 		rebuiltContext?: string,
-	): Promise<void>;
+	): Promise<void | TurnSubmitVerdict>;
 	steerActiveTurn(
 		turn: ActiveUniversalTurn,
 		text: string,
@@ -161,7 +162,10 @@ export interface ContinueTurnInput {
 	controllerId?: string;
 }
 
-export async function continueUniversalTurn(host: UniversalTurnRunHost, input: ContinueTurnInput): Promise<void> {
+export async function continueUniversalTurn(
+	host: UniversalTurnRunHost,
+	input: ContinueTurnInput,
+): Promise<TurnSubmitVerdict> {
 	const { targetConv, targetCwd, text, attachments, queue, rebuiltContext, clientId, controllerId } = input;
 
 	const pendingReplay = host.acpReplay.promises.get(targetConv.id);
@@ -169,7 +173,8 @@ export async function continueUniversalTurn(host: UniversalTurnRunHost, input: C
 		try {
 			await pendingReplay;
 		} catch {}
-		if (host.disposed || host.conversationAborts.has(targetConv.id)) return;
+		if (host.disposed || host.conversationAborts.has(targetConv.id))
+			return { ok: false, error: "本轮已被停止（未起轮）" };
 	}
 
 	const slash = parseSlash(text);
@@ -183,14 +188,15 @@ export async function continueUniversalTurn(host: UniversalTurnRunHost, input: C
 				saveConversation: (cwd, conv) => host.store.saveConversation(cwd, conv),
 				flushSnapshot: () => host.flushSnapshot(),
 				collectSkills: (cwd) => host.collectUniversalSkills(cwd),
-				reenterPrompt: (next, nextAttachments, nextQueue, conv, context) =>
-					host.prompt(next, nextAttachments, nextQueue, conv, context),
+				reenterPrompt: async (next, nextAttachments, nextQueue, conv, context) => {
+					await host.prompt(next, nextAttachments, nextQueue, conv, context);
+				},
 				handlesNativeSlash: (name) => host.conversationDriver(targetConv).handlesNativeSlashCommand?.(name) ?? false,
 				execSlash: (name, args) => host.slash.exec(name, args),
 			},
 			{ text, slash, attachments, queue, targetConv, targetCwd, rebuiltContext },
 		);
-		if (handled) return;
+		if (handled) return { ok: true };
 	}
 
 	if (
@@ -199,10 +205,18 @@ export async function continueUniversalTurn(host: UniversalTurnRunHost, input: C
 		host.conversationAborts.has(targetConv.id) ||
 		host.activeTurns.has(targetConv.id)
 	)
-		return;
+		return { ok: false, error: "这一轮没有开始（对话正在切换项目 / 已被停止 / 已有轮在跑）" };
 	if (typeof host.stateStore?.remember === "function") host.stateStore.remember(host.clientId, targetCwd);
 	void host.pushProjects().catch(() => {});
-	await runUniversalTurn(host, { targetConv, targetCwd, text, attachments, rebuiltContext, clientId, controllerId });
+	return await runUniversalTurn(host, {
+		targetConv,
+		targetCwd,
+		text,
+		attachments,
+		rebuiltContext,
+		clientId,
+		controllerId,
+	});
 }
 
 interface RunTurnInput {
@@ -215,7 +229,7 @@ interface RunTurnInput {
 	controllerId?: string;
 }
 
-async function runUniversalTurn(host: UniversalTurnRunHost, input: RunTurnInput): Promise<void> {
+async function runUniversalTurn(host: UniversalTurnRunHost, input: RunTurnInput): Promise<TurnSubmitVerdict> {
 	const { targetConv, targetCwd, text, attachments, rebuiltContext, clientId, controllerId } = input;
 	const driver = host.conversationDriver(targetConv);
 	const runId = `ur-${randomUUID()}`;
@@ -261,12 +275,14 @@ async function runUniversalTurn(host: UniversalTurnRunHost, input: RunTurnInput)
 			now,
 			isCurrent,
 		});
-		if (!ingested) return;
-		await streamAndSendTurn(host, { conv, turn, now, isCurrent, isReachable, ...ingested });
+		if (!ingested) return { ok: false, error: "这一轮还没开始就被取消了（对话已切换 / 已被接管）" };
+		return await streamAndSendTurn(host, { conv, turn, now, isCurrent, isReachable, ...ingested });
 	} catch (err) {
-		if (!isCurrent()) return;
+		const message = err instanceof Error ? err.message : String(err);
+		if (!isCurrent()) return { ok: false, error: `本轮被接管或停止（未产出结果）：${message}` };
 		host.finalizeTurn(turn);
-		host.emitNotice("error", String(err), String(err));
+		host.emitNotice("error", message, message);
+		return { ok: false, error: message };
 	}
 }
 
@@ -374,7 +390,7 @@ interface StreamTurnInput extends IngestedTurn {
 	isReachable(): boolean;
 }
 
-async function streamAndSendTurn(host: UniversalTurnRunHost, input: StreamTurnInput): Promise<void> {
+async function streamAndSendTurn(host: UniversalTurnRunHost, input: StreamTurnInput): Promise<TurnSubmitVerdict> {
 	const { conv, turn, now } = input;
 	const driver = turn.driver;
 	turn.streamingMessage = {
@@ -429,7 +445,7 @@ async function streamAndSendTurn(host: UniversalTurnRunHost, input: StreamTurnIn
 		{ isReachable: input.isReachable, driver },
 	);
 
-	await sendTurnPrompt(
+	return await sendTurnPrompt(
 		{
 			clientId: host.clientId,
 			isDisposed: () => host.disposed,

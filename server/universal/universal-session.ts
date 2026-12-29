@@ -87,6 +87,7 @@ import {
 	type TurnAbortHost,
 } from "./turn-abort.js";
 import { continueUniversalTurn, handleActiveTurnInput, type UniversalTurnRunHost } from "./turn-run.js";
+import type { TurnSubmitVerdict } from "../core/runtime/contracts/session.js";
 import { deleteUniversalMessage, type TranscriptEditHost } from "./transcript-edits.js";
 import {
 	createAcpReplayState,
@@ -947,7 +948,7 @@ export class UniversalSession implements DispatchSession {
 		clientId?: string,
 		controllerId?: string,
 		internal = false,
-	): Promise<void> {
+	): Promise<TurnSubmitVerdict> {
 		const targetCwd = targetConv.cwd ?? this.cwd;
 		const activeTurn = this.activeTurns.get(targetConv.id);
 		const isSlash = Boolean(parseSlash(text));
@@ -967,21 +968,21 @@ export class UniversalSession implements DispatchSession {
 				"子代理会话是只读的：请回到父对话继续操作",
 				"Subagent conversations are read-only; continue from the parent conversation.",
 			);
-			return;
+			return { ok: false, error: "subagent conversation is read-only" };
 		}
 
-		if (this.maybeDispatchToDelegate(targetConv, text)) return;
+		if (this.maybeDispatchToDelegate(targetConv, text)) return { ok: true };
 		assertEngineWorkspaceSupported(this.sandboxes, targetCwd, this.engine);
-		if (open.kind === "stop") return;
-		if (!internal && !this.idempotency.claim(targetConv.id, clientId)) return;
+		if (open.kind === "stop") return { ok: false, error: "这一轮没有开始（对话正在切换项目 / 已被停止）" };
+		if (!internal && !this.idempotency.claim(targetConv.id, clientId)) return { ok: true };
 
 		const host = this as unknown as UniversalTurnRunHost;
 		if (activeTurn && (open.kind === "queue-follow-up" || open.kind === "deliver")) {
 			const active = { turn: activeTurn, open, text, attachments, clientId, controllerId, isSlash };
-			if (await handleActiveTurnInput(host, active)) return;
+			if (await handleActiveTurnInput(host, active)) return { ok: true };
 		}
 		const next = { text, attachments, queue, targetConv, targetCwd, rebuiltContext, clientId, controllerId };
-		await continueUniversalTurn(host, next);
+		return await continueUniversalTurn(host, next);
 	}
 
 	private async steerActiveTurn(

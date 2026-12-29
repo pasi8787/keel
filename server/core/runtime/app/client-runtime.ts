@@ -1,6 +1,6 @@
 ﻿import { randomUUID } from "node:crypto";
 import type { ClientId, ConversationId } from "../contracts/ids.js";
-import type { TurnInput } from "../contracts/session.js";
+import type { TurnInput, TurnSubmitVerdict } from "../contracts/session.js";
 import { flushConversationAndPeer } from "./host-frames.js";
 import type { SessionSurface } from "./session-surface.js";
 import { createSessionSurface } from "./session-surface.js";
@@ -504,9 +504,10 @@ export class ClientRuntime {
 
 	/**
 	 * 唯一喂轮出口：当前轮、SDK 实际入队回执和快照刷新由 TurnSubmission 统一处理。
+	 * 返回受理结论（`ok:false` = 这一轮没进去），外部发起方（定时任务）据此如实报失败。
 	 */
-	async feedTurn(input: string | TurnInput, queue?: boolean, target?: Conversation): Promise<void> {
-		await this.turnSubmission.submit(input, queue, target);
+	async feedTurn(input: string | TurnInput, queue?: boolean, target?: Conversation): Promise<TurnSubmitVerdict> {
+		return await this.turnSubmission.submit(input, queue, target);
 	}
 
 	/** 删除或撤回队列中的一条后，由同一提交面重建 SDK 两条队列。 */

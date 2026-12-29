@@ -8,6 +8,7 @@ import type {
 } from "./contracts/plugin.js";
 import type { ToolPostRequest, ToolPreRequest } from "./plugin-tool-guard.js";
 import type { MaterialBlob } from "../../../shared/protocol.js";
+import type { TurnSubmitVerdict } from "./contracts/session.js";
 import type {
 	AgentEngineCapabilities,
 	BgServer,
@@ -59,14 +60,15 @@ export interface TerminalManagerLike {
 export interface DispatchSession {
 	cwd: string;
 	readonly workspaceRoots?: readonly string[];
-	prompt(text: string, attachments?: PromptAttachment[], queue?: boolean): Promise<void>;
+
+	prompt(text: string, attachments?: PromptAttachment[], queue?: boolean): Promise<void | TurnSubmitVerdict>;
 	submitPrompt?(req: {
 		text: string;
 		attachments?: PromptAttachment[];
 		queue?: boolean;
 		clientId?: string;
 		controllerId?: string;
-	}): Promise<void>;
+	}): Promise<void | TurnSubmitVerdict>;
 
 	submitPromptToConversation?(
 		conversationId: string,
@@ -77,7 +79,7 @@ export interface DispatchSession {
 			clientId?: string;
 			controllerId?: string;
 		},
-	): Promise<void>;
+	): Promise<void | TurnSubmitVerdict>;
 	removeQueued(kind: "steer" | "followUp", text: string, index?: number, id?: string): void;
 	saveDraft?(sessionId: string, text: string, ts: number, attachments?: QueuedPromptAttachment[]): void;
 	abort(): Promise<void>;
