@@ -10,9 +10,13 @@
 
 ## [Unreleased]
 
+## [0.139.8] - 2026-12-29
+
 ### Added
 
 - **模型配置预设**：新增 MartLLM 快捷预设（OpenAI 兼容网关 `https://api.martllm.com/v1`），归入「聚合」组，选完即填好地址与鉴权头（#1269）。
+
+[0.139.8]: https://github.com/xing-shuyin/keel/compare/v0.139.7...v0.139.8
 
 ## [0.139.7] - 2026-12-29
 
