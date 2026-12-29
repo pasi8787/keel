@@ -40,6 +40,7 @@ export type { DispatchAssembly, DispatchRuntime } from "./client-runtime-types.j
 import type { DispatchHandlers } from "../adapters/wire/index.js";
 import type { DispatchSession } from "../engine-service.js";
 import { normalizePathKey } from "../projects-schema.js";
+import { TranscriptHealthStore } from "../transcript-health-store.js";
 import { queueSessionOf } from "../adapters/sdk/queue-requeue.js";
 import { createPromptEntry } from "./prompt-entry.js";
 import { dispatchToDelegate } from "./delegate-dispatch.js";
@@ -382,6 +383,9 @@ export function createDispatchHandlers(runtime: DispatchRuntime): DispatchAssemb
 		},
 		pruneSessionCache: (target: string) => {
 			runtime.optionalFrames()?.pruneSessionCache?.(target);
+		},
+		forgetTranscriptHealth: (path: string) => {
+			TranscriptHealthStore.open(runtime.options.stateStore?.()?.dataDir)?.forget(path);
 		},
 		isBackgroundActive: (conv: Conversation) => isConvBackgroundActive(runtime.options.retainEvidence, conv),
 		...(runtime.options.stateStore

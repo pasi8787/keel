@@ -1,7 +1,9 @@
 import { mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { repairSessionTranscript } from "../server/compaction-markers.ts";
+import { repairSessionTranscript, resetHealthyTranscriptCacheForTest } from "../server/compaction-markers.ts";
+import { resetHealthyDanglingCacheForTest } from "../server/dangling-tools.ts";
+import { resetTranscriptHealthStoreForTest, TranscriptHealthStore } from "../server/transcript-health-store.ts";
 import { healDanglingToolCallsInText, probeTailDangling } from "../server/dangling-tools.ts";
 import { prepareTranscriptForOpen } from "../server/transcript-prepare.ts";
 import { scanTranscriptForRepair } from "../server/transcript-scan.ts";
@@ -93,6 +95,7 @@ const median = (xs) => [...xs].sort((a, b) => a - b)[Math.floor(xs.length / 2)];
 const heapMb = () => process.memoryUsage().heapUsed / 1048576;
 
 const dir = mkdtempSync(join(tmpdir(), "bench-open-"));
+const dataDir = join(dir, "state");
 try {
 	const file = join(dir, "s.jsonl");
 	const text = build();
@@ -111,6 +114,7 @@ try {
 		keepCold: [],
 		stallLegacy: [],
 		stallCold: [],
+		reopen: [],
 	};
 	for (let k = 0; k < runs; k++) {
 		writeFileSync(file, text);
@@ -130,7 +134,7 @@ try {
 		s = performance.now();
 		t.stallCold.push(
 			await maxStall(async () => {
-				coldPath = (await prepareTranscriptForOpen(coldFile)).path ?? "?";
+				coldPath = (await prepareTranscriptForOpen(coldFile, "generic", dataDir)).path ?? "?";
 			}),
 		);
 		t.cold.push(performance.now() - s);
@@ -139,8 +143,18 @@ try {
 		t.keepCold.push(heapMb() - h1);
 
 		s = performance.now();
-		await prepareTranscriptForOpen(coldFile);
+		await prepareTranscriptForOpen(coldFile, "generic", dataDir);
 		t.warm.push(performance.now() - s);
+
+		// 新进程重开同一个文件：只清内存缓存（含磁盘索引的内存实例），磁盘索引留着重读。
+		await TranscriptHealthStore.open(dataDir)?.flush();
+		resetHealthyTranscriptCacheForTest();
+		resetHealthyDanglingCacheForTest();
+		resetTranscriptHealthStoreForTest();
+		s = performance.now();
+		const reopened = await prepareTranscriptForOpen(coldFile, "generic", dataDir);
+		t.reopen.push(performance.now() - s);
+		if (reopened.path !== "fast") throw new Error("磁盘健康索引没命中：重开退化成了全量扫描");
 
 		const scanFile = join(dir, `scan-${k}.jsonl`);
 		writeFileSync(scanFile, text);
@@ -160,9 +174,11 @@ try {
 		`  open pre-check, legacy (readFile + repair + heal)  ${median(t.legacy).toFixed(1)} ms, 最长停顿 ${median(t.stallLegacy).toFixed(0)} ms, heap +${median(t.heapLegacy).toFixed(0)} MB`,
 	);
 	console.log(
-		`  open pre-check, new cold (scan + tail, path=${coldPath}) ${median(t.cold).toFixed(1)} ms, 最长停顿 ${median(t.stallCold).toFixed(0)} ms, heap +${median(t.heapCold).toFixed(0)} MB`,
+		`  open pre-check, new cold (scan + tail, path=${coldPath}) ${median(t.cold).toFixed(1)} ms, 最长停顿 ${median(t.stallCold).toFixed(0)} ms, heap +${median(t.heapCold).toFixed(0)} MB（gc 后 +${median(t.keepCold).toFixed(0)}，需 --expose-gc）`,
 	);
 	console.log(`  open pre-check, new warm (sig hit)                 ${median(t.warm).toFixed(2)} ms`);
+	await TranscriptHealthStore.open(dataDir)?.flush();
+	console.log(`  open pre-check, 新进程重开 (磁盘健康索引命中)      ${median(t.reopen).toFixed(2)} ms`);
 	console.log(`    ├ 元数据流式扫描                                 ${median(t.scan).toFixed(1)} ms`);
 	console.log(`    └ 尾部 256 KB 悬空检查                           ${median(t.tail).toFixed(2)} ms`);
 } finally {

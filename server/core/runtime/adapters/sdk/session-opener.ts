@@ -25,6 +25,8 @@ import { PI_HOST_OWNED_BUILTIN_EXTENSIONS, piSessionBuiltinExtensions } from "./
 export interface OpenSessionOptions {
 	cwd: string;
 	agentDir: string;
+	/** 状态目录：转录健康签名索引落在它的 cache 下；缺省则不落盘（每次重扫）。 */
+	dataDir?: string;
 
 	placement?: TranscriptPlacement;
 
@@ -87,8 +89,9 @@ async function isExistingFile(path: string): Promise<boolean> {
 async function openSessionManager(
 	cwd: string,
 	sessionFile: string | undefined,
-	placement?: TranscriptPlacement,
-	sessionId?: string,
+	placement: TranscriptPlacement | undefined,
+	sessionId: string | undefined,
+	dataDir: string | undefined,
 ): Promise<SessionManager> {
 	if (sessionFile === undefined) {
 		const options = sessionId ? { id: sessionId } : undefined;
@@ -108,7 +111,7 @@ async function openSessionManager(
 	if (!existing) throw new Error("转录文件不存在，已拒绝在别处新建来假装打开（fail-closed）");
 
 	assertSupportedTranscriptVersion(sessionFile);
-	await prepareTranscriptForOpen(sessionFile);
+	await prepareTranscriptForOpen(sessionFile, "generic", dataDir);
 	const manager = await openSessionManagerAsync(sessionFile);
 
 	calibrateSessionLeaf(manager);
@@ -144,7 +147,7 @@ export async function openTurnSession(opts: OpenSessionOptions): Promise<OpenedS
 
 	let manager: SessionManager;
 	try {
-		manager = await openSessionManager(cwd, sessionFile, opts.placement, opts.sessionId);
+		manager = await openSessionManager(cwd, sessionFile, opts.placement, opts.sessionId, opts.dataDir);
 	} catch (error) {
 		throw new OpenSessionError("open-transcript", cwd, sessionFile, error);
 	}

@@ -197,6 +197,7 @@ export class SessionRegistry {
 			agentDir: this.options.agentDir,
 			placement,
 			sessionFile: conv.meta.sessionFile,
+			...(this.options.dataDir ? { dataDir: this.options.dataDir } : {}),
 
 			sessionId: conv.id,
 			tools: this.options.toolsFor?.(conv),

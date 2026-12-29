@@ -56,29 +56,60 @@ function parentIdOf(entry: Record<string, unknown>): string | null {
 	return typeof p === "string" ? p : null;
 }
 
-function parseFastMessageHead(head: string): Record<string, unknown> | null {
-	if (!/"type"\s*:\s*"message"/.test(head)) return null;
+/** 快速路径只认 `{"type":"message",…` 打头的行：`data` 里出现同名键不会被误当条目字段。 */
+const MESSAGE_HEAD_RE = /^\s*\{\s*"type"\s*:\s*"message"\s*[,}]/;
+
+function messageHeadFields(
+	head: string,
+	withTimestamp: boolean,
+): { id: string; parentId: string | null; timestamp?: string } | null {
+	if (!MESSAGE_HEAD_RE.test(head)) return null;
 	const idMatch = /"id"\s*:\s*"([^"\\]+)"/.exec(head);
 	if (!idMatch) return null;
 	let parentId: string | null = null;
 	const parentStrMatch = /"parentId"\s*:\s*"([^"\\]*)"/.exec(head);
 	if (parentStrMatch) {
-		parentId = parentStrMatch[1];
+		parentId = parentStrMatch[1]!;
 	} else if (!/"parentId"\s*:\s*null/.test(head)) {
 		return null;
 	}
+	if (!withTimestamp) return { id: idMatch[1]!, parentId };
 	const tsMatch = /"timestamp"\s*:\s*"([^"\\]+)"/.exec(head);
-	return {
-		type: "message",
-		id: idMatch[1],
-		parentId,
-		...(tsMatch ? { timestamp: tsMatch[1] } : {}),
-	};
+	return { id: idMatch[1]!, parentId, ...(tsMatch ? { timestamp: tsMatch[1]! } : {}) };
 }
 
+function isWsCode(c: number): boolean {
+	return c === 0x20 || c === 0x09 || c === 0x0d || c === 0x0a;
+}
+
+function isBlankLine(line: string): boolean {
+	for (let i = 0; i < line.length; i++) {
+		if (!isWsCode(line.charCodeAt(i))) return false;
+	}
+	return true;
+}
+
+/** 行尾是 `}` 才认为这一行是完整对象；截断行交回完整解析（当作坏行处理）。 */
+function endsWithBrace(line: string): boolean {
+	let end = line.length;
+	while (end > 0 && isWsCode(line.charCodeAt(end - 1))) end--;
+	return end > 0 && line.charCodeAt(end - 1) === 0x7d;
+}
+
+/** 快速路径：完整 message 条目的头（`type`/`id`/`parentId` 都在前 260 字符内）。 */
 function parseFastMessageSlotHeader(line: string): Record<string, unknown> | null {
+	// 修复路径只对长行走快路径：短行走完整解析，重写坏行时才不会丢掉未解析的字段。
 	if (line.length <= 512) return null;
-	return parseFastMessageHead(line.slice(0, TRANSCRIPT_LINE_HEAD_CHARS));
+	if (!endsWithBrace(line)) return null;
+	const head = line.slice(0, TRANSCRIPT_LINE_HEAD_CHARS);
+	const fields = messageHeadFields(head, true);
+	if (!fields) return null;
+	return {
+		type: "message",
+		id: fields.id,
+		parentId: fields.parentId,
+		...(fields.timestamp ? { timestamp: fields.timestamp } : {}),
+	};
 }
 
 export interface TranscriptLineMeta {
@@ -108,9 +139,14 @@ function metaOfEntry(entry: Record<string, unknown>): TranscriptLineMeta {
 }
 
 export function classifyTranscriptLine(line: string): TranscriptLineMeta {
-	if (!line.trim()) return NO_ENTITY_META;
-	const fast = parseFastMessageSlotHeader(line);
-	if (fast) return metaOfEntry(fast);
+	if (isBlankLine(line)) return NO_ENTITY_META;
+	if (endsWithBrace(line)) {
+		const head = line.length > TRANSCRIPT_LINE_HEAD_CHARS ? line.slice(0, TRANSCRIPT_LINE_HEAD_CHARS) : line;
+		const fields = messageHeadFields(head, false);
+		if (fields) {
+			return { entity: true, id: fields.id, parentId: fields.parentId, marker: null, header: false };
+		}
+	}
 	try {
 		const parsed: unknown = JSON.parse(line);
 		if (typeof parsed === "object" && parsed !== null) return metaOfEntry(parsed as Record<string, unknown>);
@@ -391,6 +427,10 @@ export function isTranscriptHealthyCached(filePath: string, sig: string): boolea
 	healthyTranscriptCache.delete(filePath);
 	healthyTranscriptCache.set(filePath, sig);
 	return true;
+}
+
+export function resetHealthyTranscriptCacheForTest(): void {
+	healthyTranscriptCache.clear();
 }
 
 export function healthyRepairResult(filePath: string): SessionFileRepair {

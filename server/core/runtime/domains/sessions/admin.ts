@@ -79,6 +79,9 @@ export async function deleteSessionFile(
 	if (!allowed(input.sessionFile)) return { deleted: false, reason: "not-allowed" };
 	const removed = await (input.removeFile ?? removeFileFromDisk)(input.sessionFile);
 	if (!removed) return { deleted: false, reason: "missing" };
+	// 修复转录时留下的 `<转录>.bak` 也要一起带走：会话删了却把内容留在会话目录里
+	// 既占地方也不算真删（它是同一次修复的副产物，没有任何地方读它）。
+	await (input.removeFile ?? removeFileFromDisk)(`${input.sessionFile}.bak`).catch(() => false);
 	const holder = input.registry.bySessionFile(input.sessionFile);
 	if (holder) input.registry.unbindSessionFile(holder.id);
 	return { deleted: true };

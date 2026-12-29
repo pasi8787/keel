@@ -16,6 +16,7 @@ import {
 	type DanglingCause,
 } from "./dangling-tools.js";
 import { scanTranscriptForRepair } from "./transcript-scan.js";
+import { TranscriptHealthStore } from "./transcript-health-store.js";
 
 export interface PreparedTranscript {
 	repair: SessionFileRepair | null;
@@ -35,16 +36,24 @@ function sigOf(st: { mtimeMs: number; size: number }): string {
 export async function prepareTranscriptForOpen(
 	filePath: string,
 	cause: DanglingCause = "generic",
+	dataDir?: string,
 ): Promise<PreparedTranscript> {
-	let sig: string;
+	let st: { mtimeMs: number; size: number };
 	try {
-		sig = sigOf(await fsPromises.stat(filePath));
+		st = await fsPromises.stat(filePath);
 	} catch {
 		return { repair: null, healed: 0, read: false };
 	}
+	const sig = sigOf(st);
 	const repairHealthy = isTranscriptHealthyCached(filePath, sig);
 	const danglingHealthy = isDanglingHealthyCached(filePath, sig);
+	const store = TranscriptHealthStore.open(dataDir);
 	if (repairHealthy && danglingHealthy) {
+		return { repair: healthyRepairResult(filePath), healed: 0, read: false, path: "fast" };
+	}
+	if (store && (await store.lookup(filePath, sig))) {
+		rememberHealthyTranscriptSig(filePath, sig);
+		rememberHealthyDangling(filePath, sig);
 		return { repair: healthyRepairResult(filePath), healed: 0, read: false, path: "fast" };
 	}
 
@@ -61,9 +70,7 @@ export async function prepareTranscriptForOpen(
 				}
 			}
 			if (healed >= 0) {
-				const finalSig = await statSig(filePath, sig);
-				rememberHealthyDangling(filePath, finalSig);
-				rememberHealthyTranscriptSig(filePath, finalSig);
+				rememberHealthy(store, filePath, await statSig(filePath, sig));
 			} else {
 				forgetHealthyDangling(filePath);
 			}
@@ -71,7 +78,14 @@ export async function prepareTranscriptForOpen(
 		}
 	}
 
-	return repairWholeFile(filePath, repairHealthy, danglingHealthy, sig, cause);
+	return repairWholeFile(filePath, repairHealthy, danglingHealthy, sig, cause, store);
+}
+
+/** 内存两个缓存 + 磁盘索引一起记：三个地方认的是同一个签名。 */
+function rememberHealthy(store: TranscriptHealthStore | undefined, filePath: string, sig: string): void {
+	rememberHealthyDangling(filePath, sig);
+	rememberHealthyTranscriptSig(filePath, sig);
+	store?.remember(filePath, sig);
 }
 
 async function statSig(filePath: string, fallback: string): Promise<string> {
@@ -88,6 +102,7 @@ async function repairWholeFile(
 	danglingHealthy: boolean,
 	sig: string,
 	cause: DanglingCause,
+	store: TranscriptHealthStore | undefined,
 ): Promise<PreparedTranscript> {
 	let raw: string;
 	try {
@@ -116,9 +131,7 @@ async function repairWholeFile(
 	}
 
 	if (healed >= 0) {
-		const finalSig = healed > 0 ? await statSig(filePath, sig) : sig;
-		rememberHealthyDangling(filePath, finalSig);
-		rememberHealthyTranscriptSig(filePath, finalSig);
+		rememberHealthy(store, filePath, healed > 0 ? await statSig(filePath, sig) : sig);
 	} else {
 		forgetHealthyDangling(filePath);
 	}

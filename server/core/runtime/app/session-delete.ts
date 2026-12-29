@@ -28,6 +28,8 @@ export interface DeleteSessionDeps {
 	refreshSessions(targetCwd?: string): void | Promise<void>;
 
 	pruneSessionCache?(target: string): void;
+	/** 转录文件删掉之后，把它在磁盘健康索引里的签名一起摘掉。 */
+	forgetTranscriptHealth?(path: string): void;
 	isBackgroundActive?(conv: Conversation): boolean;
 	clearPinnedSession?(path: string): void;
 }
@@ -158,6 +160,7 @@ export async function deleteSession(deps: DeleteSessionDeps, path: string): Prom
 	}
 
 	deps.clearPinnedSession?.(path);
+	deps.forgetTranscriptHealth?.(path);
 
 	await deps.refreshSessions(targetCwd);
 }
@@ -228,6 +231,7 @@ export async function deleteProjectSessions(deps: DeleteProjectSessionsDeps, pro
 				});
 				if (result.deleted) {
 					deps.clearPinnedSession?.(entry.sessionFile);
+					deps.forgetTranscriptHealth?.(entry.sessionFile);
 					deletedCount++;
 				}
 			}
