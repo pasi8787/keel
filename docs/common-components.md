@@ -1,6 +1,8 @@
 # 通用组件与公共工具
 
-> 新增 UI 或工具函数前先查这里，避免重复造轮子。历史全量清单在归档 [architecture-ui.md](./archive/architecture-ui.md)。新增**可复用**组件/工具时同步更新本文；功能专用的留在各自 `features/` 里，不要塞进这里。
+> 新增 UI 或工具函数前先查这里，避免重复造轮子。历史全量清单（原 architecture-ui.md）已随归档删除。新增**可复用**组件/工具时同步更新本文；功能专用的留在各自 `features/` 里，不要塞进这里。
+
+> 新增/删除可复用组件时在同一个提交里更新本文——文档里的路径由根目录 `docs-drift.test.ts` 校验，对不上就红。
 
 ## 1. 基础 UI 原语（`web/src/components/`）
 
@@ -26,7 +28,7 @@
 | `ThinkingBlock.tsx` · `CollapsedMessage.tsx` | 思考块 / 折叠消息                                      |
 | `ToolCallBlock.tsx` · `InlineToolCard.tsx`   | 工具调用卡片                                           |
 
-虚拟窗口算法单源：`web/src/features/messages/list/use-lazy-window.ts`（几何不变量见归档 [streaming-stability.md](./archive/streaming-stability.md)）。
+虚拟窗口算法单源：`web/src/features/messages/list/use-lazy-window.ts`（几何不变量随归档删除，以该文件的注释与就近单测为准）。
 
 ## 3. 终端
 

@@ -86,7 +86,7 @@ JPEG 在 1920×1080@60 实测约 100 Mbps、2560×1440@60 约 162 Mbps（单帧 
 - FFmpeg 通道的 VBV 缓冲预算为目标码率的 100 ms，限制周期关键帧的突发大小，避免单张关键帧阻塞有序跨网通道数百毫秒；保留平均码率、目标帧率和一秒关键帧间隔。VBV 是编码器约束，不是对每帧字节数或网络延迟的硬保证。
 - 分包与丢帧：`createH264Splitter` 按 Annex-B 起始码与 VCL 首片（`first_mb_in_slice==0`）切出访问单元，参数集随关键帧下发，比 JPEG 多一帧延迟。H.264 帧不能像 JPEG 那样用新的覆盖旧的，积压超阈值时丢弃直到下一个关键帧。
 - 采显分离：ffmpeg 只负责画面；键鼠仍由 Windows 原生助手 `input` 模式注入（无采集线程），保证控制可用。
-- 分发：发布包自带 `bin/ffmpeg/<platform>-<arch>/ffmpeg.exe`（`npm run build:ffmpeg` 下载，`PI_DESKTOP_FFMPEG` 可覆盖，见 [环境变量](env-vars.md)）。缺失时不影响 JPEG 通道。
+- 分发：发布包自带 `bin/ffmpeg/<platform>-<arch>/ffmpeg.exe`（`npm run build:ffmpeg` 下载，`PI_DESKTOP_FFMPEG` 可覆盖，见 [环境变量](../env-vars.md)）。缺失时不影响 JPEG 通道。
 - 不改变输入权限、只读连接、剪贴板和显示选择：视频模式只替换画面编码，控制与授权校验仍由服务端强制。
 
 ### 随 pi-web-ui 内置的服务视频通道

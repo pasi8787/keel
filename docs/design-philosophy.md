@@ -1,6 +1,6 @@
 # 项目设计思路
 
-> 本文只放「原则与不变量」。细则在归档区（`docs/archive/`），按主题查 [archive/README.md](./archive/README.md)。本文与归档冲突时以本文为准，并顺手修正归档引用。
+> 本文只放「原则与不变量」。细则多在归档区（[archive/](./archive)，4 篇冻结），本文与归档冲突时以本文为准并顺手修正引用。**本文与实现冲突时以代码为准，并在同一个提交里改这里**——漂移由根目录 `docs-drift.test.ts` 守卫。
 
 ## 1. 是什么
 
@@ -25,22 +25,22 @@ shared（协议类型 + 纯函数） ← server ← web
 
 每个能力只有一个实现入口；其他地方只做 re-export 或适配：
 
-| 能力                                           | 单源                                                                  |
-| ---------------------------------------------- | --------------------------------------------------------------------- |
-| 出帧 / 快照 / 多对话并发                       | `server/core/runtime/domains/snapshots/channel.ts`                    |
-| 喂一轮 / 会话退役                              | `server/core/runtime/session-turns.ts` · `domains/turns/gate.ts`      |
-| 每轮事实                                       | `server/core/runtime/turn-context.ts`（持久、位置唯一、禁请求期追加） |
-| 路径/回包/投影/错误/转录所有权                 | `server/core/runtime/path-boundary.ts`                                |
-| 安全边界（loopback/Origin/Cookie/appUrl/口令） | `server/auth-throttle.ts`                                             |
-| 前端 HTTP 请求                                 | `web/src/api-client.ts`                                               |
-| 工作区命令（set_cwd/new_chat/switch_*/沙盒）   | `server/workspace-queue.ts`（串行 FIFO）                              |
-| 终端 PTY 生命周期 / 原生 CLI / bash 接管       | `server/terminal-query.ts` · `server/terminals.ts`                    |
-| 子代理 / 工作树 / 过户                         | `server/core/runtime/app/subagent-settlement.ts`                      |
-| 上下文预算 / 延迟加载                          | `server/soft-cap.ts` · `server/tool-manager.ts`                       |
-| 完整性                                         | `server/core/runtime/versioned-doc.ts`                                |
-| 终端防卡死 / 硬超时 / 后台托管                 | `server/bg-tasks/`                                                    |
+| 能力                                           | 单源                                                                                |
+| ---------------------------------------------- | ----------------------------------------------------------------------------------- |
+| 出帧 / 快照 / 多对话并发                       | `server/core/runtime/domains/snapshots/channel.ts`                                  |
+| 喂一轮 / 会话退役                              | `server/core/runtime/session-turns.ts` · `domains/turns/gate.ts`                    |
+| 每轮事实                                       | `server/core/runtime/domains/turns/turn-context.ts`（持久、位置唯一、禁请求期追加） |
+| 路径/回包/投影/错误/转录所有权                 | `server/core/runtime/path-boundary.ts`                                              |
+| 安全边界（loopback/Origin/Cookie/appUrl/口令） | `server/auth-throttle.ts`                                                           |
+| 前端 HTTP 请求                                 | `web/src/api-client.ts`                                                             |
+| 工作区命令（set_cwd/new_chat/switch_*/沙盒）   | `server/workspace-queue.ts`（串行 FIFO）                                            |
+| 终端 PTY 生命周期 / 原生 CLI / bash 接管       | `server/terminals.ts` · `server/core/runtime/app/terminal-bash-wiring.ts`           |
+| 子代理 / 工作树 / 过户                         | `server/core/runtime/app/subagent-settlement.ts`                                    |
+| 上下文预算 / 延迟加载 / 工具开关               | `server/soft-cap.ts` · `server/core/runtime/domains/tools/`                         |
+| 完整性                                         | `server/core/runtime/versioned-doc.ts`                                              |
+| 终端防卡死 / 硬超时 / 后台托管                 | `server/bg-tasks/`                                                                  |
 
-硬规则（完整细则见归档 [agent-rules.md](./archive/agent-rules.md)）：
+硬规则（原 `agent-rules.md` 已随归档删除，以下是现行版本）：
 
 - `details` payload ≤ 64KB；服务端返回的 URL 必须包 `appUrl()`；口令表单必须原生 `POST /__pi/auth`。
 - 提示词/工具：三处职责分离、纯英文精简；schema 只留字段名/类型；只走结构化槽位；卡片类工具 `exposure="model-only"`。
@@ -50,15 +50,15 @@ shared（协议类型 + 纯函数） ← server ← web
 
 ## 4. 数据与持久化
 
-| 数据       | 位置                                                                                      | 读写方                                         |
-| ---------- | ----------------------------------------------------------------------------------------- | ---------------------------------------------- |
-| 会话转录   | `~/.keel/keel-sessions/<sessionId>.jsonl`（引擎格式，追加写）                             | 引擎                                           |
-| 统一会话   | `~/.keel/universal-sessions/<engine>/<projectHash>/<uconvId>.json`                        | 引擎（读写）/ `SessionDirectory`（冷启动直读） |
-| 会话目录   | 不落盘：`server/session-directory.ts` 冷启动直读引擎存储（通用引擎 mtime 缓存 + pi 转录） | server（`SessionDirectory`）                   |
-| 输入框草稿 | `~/.keel/composer-drafts.db`（按会话持久化，切工作区不丢）                                | server                                         |
-| 客户端状态 | `client-state.json` / localStorage（主题、快捷键、最近会话缓存）                          | web                                            |
-| 附件       | 数据目录 `attachments/`、`files/`，消息里只存 `/files/...` URL                            | server                                         |
-| 配置       | 环境变量（`server/env-registry.ts` 是注册表，表在 [env-vars.md](./env-vars.md)）          | 全端                                           |
+| 数据       | 位置                                                                                                                                                                                       | 读写方                                         |
+| ---------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ---------------------------------------------- |
+| 会话转录   | pi 引擎：`<agentDir>/sessions/--<cwd>--/<id>.jsonl`（SDK 默认目录，与 pi CLI/TUI 共享）；keel 引擎：`<dataDir>/keel-sessions/<sessionId>.jsonl`（`server/keel-engine/keel-transcript.ts`） | 引擎                                           |
+| 统一会话   | `<dataDir>/universal-sessions/<engine>/<projectHash>/<uconvId>.json`                                                                                                                       | 引擎（读写）/ `SessionDirectory`（冷启动直读） |
+| 会话目录   | 不落盘：`server/session-directory.ts` 冷启动直读引擎存储（通用引擎 mtime 缓存 + pi 转录）                                                                                                  | server（`SessionDirectory`）                   |
+| 输入框草稿 | `<dataDir>/composer-drafts.json`（按会话持久化，切工作区不丢；`server/composer-drafts.ts`）                                                                                                | server                                         |
+| 客户端状态 | `client-state.json` / localStorage（主题、快捷键、最近会话缓存）                                                                                                                           | web                                            |
+| 附件       | 数据目录 `attachments/`、`files/`，消息里只存 `/files/...` URL                                                                                                                             | server                                         |
+| 配置       | 环境变量（口径表在 [env-vars.md](./env-vars.md)，无注册表/无机器校验，守卫见 `docs-drift.test.ts`）                                                                                        | 全端                                           |
 
 ## 5. 新增功能检查清单
 
@@ -67,15 +67,17 @@ shared（协议类型 + 纯函数） ← server ← web
 - [ ] 协议先行：先改 `protocol.ts`，再改 server，再改 web。
 - [ ] 出帧走快照通道；喂轮走 turns 门；每轮事实走 `turn-context`。
 - [ ] 服务端不跑同步子进程；长驻命令用后台 bash。
-- [ ] UI 文案进 i18n；样式遵循 `agent-rules` 红线。
+- [ ] UI 文案进 i18n；样式红线见 `AGENTS.md` §3。
 - [ ] 新增可复用组件/工具 → 同步 [common-components.md](./common-components.md)。
 - [ ] 新增模块、文件或功能入口 → 同步 [project-outline.md](./project-outline.md)。
-- [ ] 有架构取舍或新交互范式 → 先在 [design/](../design/README.md) 写设计稿。
-- [ ] 能写守卫测试就别靠自觉；更新「禁令 → 守卫测试」对照。
+- [ ] 有架构取舍或新交互范式 → 先写设计稿（`design/` 不存在就新建），写完把结论落回本目录活文档。
+- [ ] 能写守卫测试就别靠自觉（死链/单源路径/环境变量名已由 `docs-drift.test.ts` 兜住）。
+- [ ] 改了行为就回头看文档：**文档和实现对不上时以代码为准，当场把文档改对**（不许留到下次）。
 - [ ] 提交前三连验：`npx prettier --write <改动文件>`、`npm run typecheck`、`npx vitest run <相关单测>`。
 
 ## 6. 文档纪律
 
 - `AGENTS.md` 只是热层路由：改什么、去哪读；不堆细则（有体量与死链守卫）。
-- `docs/` 只保留四份活文档（本文、README、project-outline、common-components）。
-- 归档区只读：历史文档不维护，新结论写回活文档；需要细节时从归档引用。
+- `docs/` 只保留四份活文档（本文、[README](./README.md)、[project-outline](./project-outline.md)、[common-components](./common-components.md)）+ [env-vars.md](./env-vars.md)。
+- 归档区只读：历史文档不维护，新结论写回活文档；**指向已删归档文档的死链直接删掉**，不要留悬空指针。
+- 文档里写下的仓库路径必须是**当前真实存在**的（守卫会查）；搬迁/删除文件时同步改文档。
