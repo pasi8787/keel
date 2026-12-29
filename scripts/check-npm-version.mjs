@@ -52,9 +52,8 @@ if (result.ok) {
 
 console.error("✗ npm 上缺少当前版本：");
 for (const problem of result.problems) console.error(`  · ${problem}`);
-console.error("\n  刚发完的话：granular token 的发布会被 registry 降级成 staged，");
+console.error("\n  刚发完的话：没有 6 位验证码（绑的是安全密钥/Passkey）时，registry 会把发布放进暂存区，");
 console.error("  十几分钟内这里都 404（0.127.1 实测 ~23 分钟落库）——不是发失败，别重试（409）。");
-console.error("  要立刻可见就去 https://packages.npmjs.com 批准这次 staged（或给 OTP 重发）：");
-console.error("    NPM_OTP=<验证码> npm run release:npm");
-console.error("  细节见 docs/archive/release.md 第 8 步与「staged 发布」那条。");
+console.error("  去批准：npm stage list → npm stage approve <stage-id>（或 npmjs.com → 账号设置 → Staged Packages）；");
+console.error("  想彻底免掉 2FA/暂存：gh workflow run npm-release.yml --ref main（走 OIDC，只发 npm）。");
 process.exit(1);

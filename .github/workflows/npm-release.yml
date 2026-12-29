@@ -1,5 +1,13 @@
 name: npm Release
 
+# 发 npm 的唯一自动口（OIDC trusted publishing，不需要任何 2FA 验证码）。
+#
+# 两种触发：
+# - 推 `v*` tag：照旧（同时会连带触发 desktop/mobile/extension/release-notes 那几条）；
+# - 手动 `gh workflow run npm-release.yml --ref main`（tag 留空）：只发当前分支 package.json
+#   里的版本，**不推 tag** ⇒ 桌面/手机/扩展包一个都不动。日常发 npm 用这条最省事：
+#   不用六位验证码（绑安全密钥/Passkey 的账号根本没有码），也不会被 registry 暂存等批准。
+
 on:
   push:
     tags:
@@ -7,8 +15,9 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: Release tag to publish (e.g. v0.131.1)
-        required: true
+        description: Release tag to publish (e.g. v0.131.1)；留空 = 用当前分支 package.json 的版本（不推 tag）
+        required: false
+        default: ""
         type: string
 
 concurrency:
@@ -73,17 +82,23 @@ jobs:
       - name: Install dependencies
         run: npm ci --no-audit --no-fund
 
-      - name: Verify tag matches package.json version
+      - name: Verify version to publish
         shell: bash
         env:
-          RELEASE_TAG: ${{ inputs.tag || github.ref_name }}
+          # 给了 tag 就必须和 package.json 对齐；没给 tag（从分支手动发）就以 package.json 为准
+          RELEASE_TAG: ${{ inputs.tag }}
         run: |
-          TAG_VER="${RELEASE_TAG#v}"
           PKG_VER=$(node -p "require('./package.json').version")
+          if [ -z "${RELEASE_TAG}" ]; then
+            echo "从 ${GITHUB_REF_NAME} 发 package.json 里的版本：${PKG_VER}（不推 tag，只发 npm）"
+            exit 0
+          fi
+          TAG_VER="${RELEASE_TAG#v}"
           if [ "$TAG_VER" != "$PKG_VER" ]; then
             echo "Tag $RELEASE_TAG ($TAG_VER) != package.json version ($PKG_VER)"
             exit 1
           fi
+          echo "tag ${RELEASE_TAG} 与 package.json 版本一致：${PKG_VER}"
 
       - uses: actions/download-artifact@v4
         with:

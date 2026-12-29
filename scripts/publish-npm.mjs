@@ -22,6 +22,14 @@ const skipBuild = args.includes("--skip-build");
 const fastPack = args.includes("--fast-pack");
 const outDir = value("--out");
 const STAGED_WAIT_MS = Number(process.env.NPM_STAGED_WAIT_MS ?? 6 * 60 * 1000);
+/** 暂存发布的批准入口：CLI 最省事，网页在账号设置的 Staged Packages 标签页。 */
+const APPROVE_HINT =
+	"npm stage list → npm stage approve <stage-id>（或 npmjs.com → 账号设置 → Staged Packages 标签页，批准时按提示碰一下安全密钥）";
+/** 只有绑了验证器 App 的账号才有 6 位码；安全密钥 / Passkey 的 2FA 是「碰一下」，没有码可填。 */
+const NO_CODE_HINT = "6 位验证码只在绑了验证器 App（TOTP）时才有；绑的是安全密钥/Passkey 时没有码，批准就是碰一下密钥";
+/** 完全不用 2FA 的路子：GitHub OIDC 可信发布（仓库已配好 npm-release.yml）。 */
+const OIDC_HINT =
+	"想彻底跳过 2FA / 暂存：git push 后在仓库跑 gh workflow run npm-release.yml --ref main（只发 npm，不推 tag、不动桌面）";
 
 const pkg = JSON.parse(readFileSync(join(repoRoot, "package.json"), "utf8"));
 const name = pkg.name;
@@ -59,7 +67,7 @@ async function waitForStagedPublish() {
 		await new Promise((done) => setTimeout(done, 15_000));
 	}
 	console.error(`\n✗ 等了 ${Math.round(STAGED_WAIT_MS / 60000)} 分钟仍未落库。`);
-	console.error(`  去 https://www.npmjs.com/package/${name} 用 2FA 批准这次 staged 发布，`);
+	console.error(`  批准入口：${APPROVE_HINT}`);
 	console.error("  或者等它自己完成后再发下一版（期间重试只会 409）。");
 	return false;
 }
@@ -88,10 +96,10 @@ async function main() {
 	}
 
 	if (!otp && !dryRun) {
-		console.log(
-			"\n  ! 没有提供 OTP（NPM_OTP 或 --otp=）：用「绕过 2FA 的 token」时 registry 会把这次发布\n" +
-				"    降级成 staged，等几分钟才落库。想干净发布就把 6 位验证码放进来。",
-		);
+		console.log(`\n  ! 没有提供 OTP（NPM_OTP 或 --otp=）：${NO_CODE_HINT}。`);
+		console.log("    没有码的话 registry 会把这次发布放进暂存区，要等人批准才落库。");
+		console.log(`    批准：${APPROVE_HINT}`);
+		console.log(`    ${OIDC_HINT}`);
 	}
 
 	step(skipBuild ? "构建（--skip-build：复用现有 dist/）" : "构建发布产物");
@@ -119,7 +127,23 @@ async function main() {
 	if (packed.inspection.problems.length) fail("打出的 tarball 不满足发布要求，见上面的 ✗ 行。");
 
 	step(`npm publish ${packed.filename}${dryRun ? "（dry-run）" : ""}`);
+	// npm 在上传期间**一个字节都不打印**，146 MB 的包慢速上行要好几分钟——看着像卡死，很容易被 Ctrl-C 掐掉，
+	// 结果就是「日志停在 Publishing to …、registry 上什么都没有、连暂存都没有」。这里自己打心跳，别让人以为死了。
+	const sizeMb = (packed.size / 1024 / 1024).toFixed(0);
+	if (!dryRun) {
+		console.log(
+			`  正在上传 ${sizeMb} MB 到 registry……npm 上传期间不打印任何东西，慢速上行要几分钟，**别按 Ctrl-C**（中断了要重传整个包）。`,
+		);
+	}
+	const uploadStartedAt = Date.now();
+	const heartbeat = dryRun
+		? undefined
+		: setInterval(() => {
+				console.log(`  …已上传 ${Math.round((Date.now() - uploadStartedAt) / 1000)}s（${sizeMb} MB，还在传，别中断）`);
+			}, 15_000);
 	const result = await runCollect(npmCall(publishArgv(packed.file, { otp, dryRun }), { cwd: repoRoot }));
+	if (heartbeat) clearInterval(heartbeat);
+	if (!dryRun) console.log(`  上传/发布往返耗时 ${((Date.now() - uploadStartedAt) / 1000).toFixed(0)}s`);
 
 	if (result.code === 0) {
 		if (dryRun) {
@@ -133,8 +157,9 @@ async function main() {
 		}
 		step("npm 接受了这次发布，但 registry 里还看不见（staged）");
 		console.log(`  这不是失败：staged 队列要一会儿才落库（0.127.1 实测 ~23 分钟）。`);
-		console.log(`  别重试——staged 记录还在时重发只会 409；要立刻可见就上去批准：`);
-		console.log(`  https://www.npmjs.com/package/${name}`);
+		console.log(`  别重试——staged 记录还在时重发只会 409；要立刻可见就去批准：`);
+		console.log(`  ${APPROVE_HINT}`);
+		console.log(`  ${OIDC_HINT}`);
 		if (await waitForStagedPublish()) {
 			console.log(`\n✓ ${name}@${version} 已落库`);
 			return 0;
@@ -145,7 +170,7 @@ async function main() {
 
 	if (/previously staged version/i.test(result.out)) {
 		step("这次发布被 registry 暂存（staged），等待落库");
-		console.log(`  期间重试只会拿到 409；批准入口：https://www.npmjs.com/package/${name}`);
+		console.log(`  期间重试只会拿到 409；批准入口：${APPROVE_HINT}`);
 		if (await waitForStagedPublish()) {
 			console.log(`\n✓ ${name}@${version} 已落库`);
 			return 0;

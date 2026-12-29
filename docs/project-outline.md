@@ -190,3 +190,19 @@ npm run ship:npm -- --otp=123456   # 带 2FA 验证码，发布立刻落库
 | 端到端 | 60–90 分钟                   | 约 1 分钟（构建 + 打包 + 上传看带宽） |
 
 真要在本地出桌面/手机包：`npm run release:local`（`--skip-desktop` / `--skip-mobile` 可挑）；要整条 CI 链路：`npm run ship:npm -- --tag` 或直接推 `v*` tag。
+
+### 6.1 npm 的 2FA 与「暂存发布」（别去找六位验证码）
+
+- **六位验证码只在账号绑了验证器 App（TOTP）时才有。** 绑的是**安全密钥 / Passkey** 的账号**没有码**——npm 也不发邮件码；
+  本机 `~/.npmrc` 里的 token 发布时不会弹 2FA 输入框，所以「找不到 6 位码」是正常的。
+- 没有码的时候，registry 会把这次发布**放进暂存区**（staged，历史实测十几分钟后才落库，重试会 409）。批准入口：
+  `npm stage list` → `npm stage approve <stage-id>`（按提示碰一下安全密钥），或 **npmjs.com → 账号设置 → Staged Packages 标签页**。
+- **彻底免掉 2FA / 暂存等待**：走 GitHub OIDC 可信发布（仓库已配好 `.github/workflows/npm-release.yml`）：
+
+  ```bash
+  git push origin main                      # 版本号已提交的话
+  gh workflow run npm-release.yml --ref main   # tag 留空 = 用当前分支 package.json 的版本
+  ```
+
+  只跑 npm 这一条工作流，**不推 tag ⇒ 桌面/手机/扩展/Release 说明一个都不动**；约 10 分钟，不碰 2FA、不会被暂存。
+  （推 `v*` tag 会同时触发另外 4 条工作流，那是「要出桌面/手机包」时才走的路。）

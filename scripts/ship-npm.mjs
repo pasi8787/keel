@@ -8,17 +8,27 @@
  * 桌面/手机/扩展三个产物原样不动（desktop-latest 频道只在真发桌面版时才滚动）。
  *
  * 用法：
- *   npm run ship:npm                  # patch（默认）
+ *   npm run ship:npm                  # patch（默认）；跑完 npm 上就有这一版（除非 registry 把发布暂存）
  *   npm run ship:npm -- minor         # 或 major / 显式 0.140.0
- *   npm run ship:npm -- --otp=123456  # 带 2FA 验证码，发布立刻落库
+ *
+ * 关于 2FA：本机用 ~/.npmrc 里的 token 发布，不会弹六位验证码——只有绑了验证器 App（TOTP）的账号才有
+ * 那种码；绑的是安全密钥 / Passkey 时根本没有码，registry 会把这次发布放进暂存区，等批准才落库：
+ *   npm stage list                 # 看有哪些暂存的版本
+ *   npm stage approve <stage-id>   # 批准（按提示碰一下安全密钥）
+ * 网页同样能批：npmjs.com → 账号设置 → Staged Packages 标签页。
+ * 想彻底免掉 2FA / 暂存的等待：别用本机的 token，改走 GitHub OIDC——
+ *   gh workflow run npm-release.yml --ref main
+ * （只发 npm、不推 tag、不触发桌面/手机/扩展；约 10 分钟；本机 0 依赖）
+ *
  * 选项：
  *   --dry-run      只打印计划（新版本、CHANGELOG 折叠预览、桌面壳是否需要重建），不动文件不发布
+ *   --rehearse     演练整条链路：真构建真打包，但提交/推送跳过、npm publish 只 dry-run，结束还原文件
  *   --checks       发前跑 typecheck + 全量单测（默认跳过：main 上 CI 已经跑过）
  *   --native       连 native 产物（ffmpeg / desktop codec / device-p2p）一起重建（默认只在缺失时重建）
  *   --skip-build   复用现有 dist/ 与 web/dist/
  *   --tag          顺手打 tag 并推（会触发桌面/手机/扩展/说明 4 个工作流）
  *   --no-push      只发 npm + 本地提交，不 push
- *   --rehearse     演练整条链路：真的升版本/构建/打包，但提交与推送都跳过、npm publish 只 dry-run，最后把文件还原
+ *   --otp=NNNN     只有绑验证器 App（TOTP）才有 6 位码；安全密钥/Passkey 账号别传这个
  */
 import { spawn } from "node:child_process";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
