@@ -287,3 +287,37 @@ describe("pi 草稿行 key 稳定性", () => {
 		expect(byTitle("无 uuid 草稿")?.key.id).toBe("c-11");
 	});
 });
+
+describe("持久化子代理跨端父子行（#1279）", () => {
+	it("B 端历史 entries 尚未收录持久化子代理时，凭 fact.parentId 立即挂到父行下", async () => {
+		const sent: any[] = [];
+		const transport = { isClosed: () => false, send: (m: unknown) => sent.push(m) };
+		emitPiShadowSessionRows({
+			transport,
+			cwd: PROJECT,
+			entries: [entry(UUID_A)],
+			facts: [fact("c-parent", { sessionId: UUID_A }), fact("c-child-1", { sessionId: UUID_B, parentId: "c-parent" })],
+			elsewhere: [
+				{
+					engine: "pi",
+					title: "else child 2",
+					cwd: PROJECT,
+					isStreaming: true,
+					owner: "owner-A",
+					convId: "else-conv-2",
+					isSubagent: true,
+					parentId: UUID_A,
+				},
+			],
+		} as any);
+		const frame = sent.find((m) => m.type === "session_rows");
+		const rows = frame.rows;
+		const pRow = rows.find((r: any) => r.key.id === UUID_A);
+		const k1 = rows.find((r: any) => r.key.id === UUID_B);
+		const k2 = rows.find((r: any) => r.title === "else child 2");
+		expect(pRow).toBeTruthy();
+		expect(k1?.lineage?.parent?.id).toBe(UUID_A);
+		expect(k2?.lineage?.parent?.id).toBe(pRow.key.id);
+		expect(pRow.lineage?.childCount).toBe(2);
+	});
+});

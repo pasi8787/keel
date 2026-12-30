@@ -78,6 +78,7 @@ export function FilePreview({
 	const t = useT();
 	const overlayZIndex = useOverlayZIndex();
 	const [loaded, setLoaded] = useState<FileContent | null>(null);
+	const openedCwdRef = useRef<string | undefined>(undefined);
 	const [loading, setLoading] = useState(false);
 	const [sel, setSel] = useState<Range | null>(null);
 	const [dragging, setDragging] = useState(false);
@@ -146,6 +147,7 @@ export function FilePreview({
 	useEffect(() => {
 		if (content && content.path === file.path) {
 			setLoaded(content);
+			if (!savingRef.current || openedCwdRef.current === undefined) openedCwdRef.current = content.cwd;
 			if (!editing) setDraft(content.text);
 			setLoading(false);
 			if (savingRef.current) {
@@ -283,7 +285,15 @@ export function FilePreview({
 
 	const saveEditing = () => {
 		if (!editing || !loaded || !canEdit) return;
-		if (!appSend({ type: "write_file", path: file.path, text: draft })) return;
+		if (
+			!appSend({
+				type: "write_file",
+				path: file.path,
+				text: draft,
+				...(openedCwdRef.current ? { baseCwd: openedCwdRef.current } : {}),
+			})
+		)
+			return;
 		savingRef.current = true;
 		setSaveUnknown(false);
 		setSaving(true);

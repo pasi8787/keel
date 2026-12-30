@@ -44,6 +44,8 @@
 
 `TopBar.tsx` · `LeftPanel.tsx` · `RightPanel.tsx` · `BottomDock.tsx` · `SideDock.tsx` · `FooterBar.tsx` · `WorkspaceSwitchSkeleton.tsx`（工作区切换骨架屏）
 
+用量与分析的浮层：`UsagePanel.tsx`（引擎用量曲线）· `AnalysisPanel.tsx`（对话分步时间线 / 工具耗时 / 指标时间线，逻辑单源 `web/src/conversation-analysis.ts`）。
+
 ## 5. 设置、搜索与文件
 
 | 组件                                                             | 用途                         |
@@ -61,7 +63,7 @@
 
 ## 7. 前端跨功能纯模块（`web/src/` 根目录，节选）
 
-`api-client.ts`（HTTP 单源）· `i18n/` · `conversation-order.ts`（侧栏排序）· `swipe-drawer.ts`（边缘滑动轴锁）· `workspace-swipe.ts`（工作区横滑判定）· `image-aspect.ts`（图片尺寸记忆）· `shortcut-stack.ts`（Esc 栈）· `terminal-tabs.ts`（终端标签排序）· `scroll-classify.ts` · `copy-text.ts` · `cost-format.ts`
+`api-client.ts`（HTTP 单源）· `i18n/` · `conversation-order.ts`（侧栏排序）· `swipe-drawer.ts`（边缘滑动轴锁）· `workspace-swipe.ts`（工作区横滑判定）· `image-aspect.ts`（图片尺寸记忆）· `shortcut-stack.ts`（Esc 栈）· `terminal-tabs.ts`（终端标签排序）· `scroll-classify.ts` · `copy-text.ts` · `cost-format.ts` · `conversation-analysis.ts`（对话分析纯逻辑）· `turn-latency.ts`（首字延迟实测采样）
 
 ## 8. 规则
 

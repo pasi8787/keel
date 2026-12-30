@@ -280,6 +280,7 @@ export function createForwarder(
 								text: msg.text,
 								attachments: msg.attachments,
 								queue: msg.queue,
+								interrupt: msg.interrupt,
 								clientId: msg.clientId,
 							})
 						: cs.prompt(msg.text, msg.attachments, msg.queue);

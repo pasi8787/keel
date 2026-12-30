@@ -66,6 +66,7 @@ export type ClientMessage =
 			targetConversationId?: string;
 			queue?: boolean;
 			steer?: boolean;
+			interrupt?: boolean;
 			attachments?: PromptAttachment[];
 	  }
 	| {
@@ -223,6 +224,13 @@ export type ClientMessage =
 			attachments?: PromptAttachment[];
 	  }
 	| {
+			type: "reask_from_tool";
+			toolCallId: string;
+			text: string;
+			conversationId?: string;
+			attachments?: PromptAttachment[];
+	  }
+	| {
 			type: "fork_session";
 			messageId: string;
 			position?: "before" | "at";
@@ -266,7 +274,7 @@ export type ClientMessage =
 	| { type: "list_projects" }
 	| { type: "list_files"; path?: string }
 	| { type: "read_file"; path: string }
-	| { type: "write_file"; path: string; text: string }
+	| { type: "write_file"; path: string; text: string; baseCwd?: string }
 	| { type: "upload_file"; dirPath: string; name: string; data: string; uploadId?: string }
 	| { type: "file_create"; dir: string; name: string; kind: "file" | "dir" }
 	| { type: "file_rename"; path: string; newName: string }

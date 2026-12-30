@@ -269,12 +269,29 @@ export function findEntryByUiId<T extends UiIdEntryLike>(
 	return null;
 }
 
+function serializeAssistantUsage(m: Extract<AgentMessage, { role: "assistant" }>): UiMessage["usage"] {
+	const usage = m.usage as unknown as Record<string, unknown> | undefined;
+	if (!usage || typeof usage !== "object") return undefined;
+	const count = (value: unknown) =>
+		typeof value === "number" && Number.isFinite(value) && value > 0 ? Math.round(value) : 0;
+	const out = {
+		input: count(usage.input),
+		output: count(usage.output),
+		cacheRead: count(usage.cacheRead),
+		cacheWrite: count(usage.cacheWrite),
+	};
+	const reasoning = count(usage.reasoning);
+	if (out.input + out.output + out.cacheRead + out.cacheWrite === 0) return undefined;
+	return reasoning > 0 ? { ...out, reasoning } : out;
+}
+
 function serializeAssistantMessage(
 	m: Extract<AgentMessage, { role: "assistant" }>,
 	id: string,
 	streaming = false,
 ): UiMessage {
 	const errorMessage = m.errorMessage;
+	const usage = serializeAssistantUsage(m);
 	return {
 		id,
 		role: "assistant",
@@ -286,6 +303,7 @@ function serializeAssistantMessage(
 		model: m.model,
 		provider: m.provider,
 		usageCost: typeof m.usage?.cost?.total === "number" ? m.usage.cost.total : undefined,
+		...(usage ? { usage } : {}),
 		stopReason: m.stopReason,
 		errorMessage,
 		...(typeof errorMessage === "string" && errorMessage.trim()

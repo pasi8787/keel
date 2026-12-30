@@ -3,7 +3,8 @@ import type { ElsewhereRunning, ServerMessage } from "../../../../shared/protoco
 import type { ClientRuntime } from "./client-runtime.js";
 import type { FrameSender } from "./core-engine.js";
 import { isOrphanAdoptionExcludedClientId, isPseudoClientId, isUnattendedClientId } from "../client-id-utils.js";
-import { isDefaultConversationTitle } from "../../../../shared/session.js";
+import { isDefaultConversationTitle, sessionKeyOf } from "../../../../shared/session.js";
+import { isRunKind } from "../kernel/conversation/index.js";
 import { conversationHasContent } from "./conversation-content.js";
 import { findMostRecentSessionFileFast } from "../session-parser.js";
 import { resolveWorkspaceSessionDir } from "../remote-workspace.js";
@@ -48,13 +49,19 @@ export function listExternalRunning(
 		const exposeSubagents = isUnattendedClientId(clientId);
 
 		const list = runtime.registry.list();
-		const parentIds = new Set(list.filter((c) => c.meta.kind !== "subagent").map((c) => c.id));
+		const parentIds = new Set(list.filter((c) => c.meta.parentId || !isRunKind(c.meta.kind)).map((c) => c.id));
+		const idByConvId = new Map(
+			list.map((c) => [c.id, c.meta.sessionFile?.match(/([0-9a-fA-F-]{36})\.jsonl$/)?.[1] ?? c.id]),
+		);
 
 		for (const conv of list) {
-			const isSubagent = conv.meta.kind === "subagent";
+			const isSubagent = isRunKind(conv.meta.kind);
+			const hasLinkedParent = Boolean(conv.meta.parentId && parentIds.has(conv.meta.parentId));
+			// 持久化子代理 (kind="child") 在侧栏同样挂在父下；临时子代理维持原有暴露规则。
+			const exposeAsSubagentRow = conv.meta.kind === "subagent" || (isSubagent && hasLinkedParent);
 			const streaming = conv.phase === "running";
-			if (isSubagent && !exposeSubagents && !streaming) continue;
-			if (isSubagent && (!conv.meta.parentId || !parentIds.has(conv.meta.parentId))) continue;
+			if (conv.meta.kind === "subagent" && !exposeSubagents && !streaming) continue;
+			if (isSubagent && !hasLinkedParent) continue;
 
 			const hasQ = deps.hasQuestionOf ? deps.hasQuestionOf(clientId, conv.id) : false;
 
@@ -96,7 +103,13 @@ export function listExternalRunning(
 				convId: conv.id,
 				sessionId: conv.meta.sessionFile?.match(/([0-9a-fA-F-]{36})\.jsonl$/)?.[1] ?? conv.id,
 				independent: true,
-				...(isSubagent ? { isSubagent: true, parentId: conv.meta.parentId } : {}),
+				...(exposeAsSubagentRow && conv.meta.parentId
+					? {
+							isSubagent: true,
+							parentId: conv.meta.parentId,
+							parentSessionKey: sessionKeyOf("pi", idByConvId.get(conv.meta.parentId) ?? conv.meta.parentId),
+						}
+					: {}),
 				...(normFile ? { sessionFile: normFile } : {}),
 				...(isPseudo ? { pseudo: true as const } : {}),
 				...(offline ? { ownerOffline: true as const } : {}),

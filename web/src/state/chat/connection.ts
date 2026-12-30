@@ -25,6 +25,7 @@ import { emitTuiOverlayRender, resetTuiOverlayRender } from "../../tui-overlay-b
 import type { ClientMessage, ServerMessage, UiPendingQuestion, UiProviderConfig } from "../../types";
 import { currentUiLocale } from "../../ui-locale.js";
 import { getClientId, logUnknownServerMessage } from "./client-id";
+import { FrameCoalescer } from "./frame-coalesce";
 import { dispatchFrame } from "./frames";
 import type { FrameContext } from "./frames/types";
 import { reconcileRemovedProjects } from "./project-removal";
@@ -139,6 +140,14 @@ export function openChatSocket(deps: ConnectionDeps): void {
 		);
 	};
 
+	// 连续增量帧并成一帧再 dispatch：手机上（尤其走隧道）帧是成簇来的，
+	// 一帧一渲会把整棵消息树连渲好几次，肉眼就是「跳」。
+	const coalescer = new FrameCoalescer({
+		deliver: (msg) => {
+			if (!dispatchFrame(frameCtx, msg)) logUnknownServerMessage(msg.type);
+		},
+	});
+
 	ws.onmessage = (ev) => {
 		if (wsRef.current !== ws) return;
 		lastBeatRef.current = Date.now();
@@ -150,14 +159,12 @@ export function openChatSocket(deps: ConnectionDeps): void {
 		}
 
 		ops.noteFrame(msg);
-
-		if (!dispatchFrame(frameCtx, msg)) {
-			logUnknownServerMessage(msg.type);
-		}
+		coalescer.push(msg);
 	};
 
 	ws.onclose = () => {
 		if (wsRef.current !== ws) return;
+		coalescer.flush();
 		wsRef.current = null;
 
 		setTerminalLinkState("reconnecting");

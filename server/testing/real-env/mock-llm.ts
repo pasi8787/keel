@@ -11,6 +11,9 @@ export interface MockLlmToolCall {
 export interface MockLlmStep {
 	matchLast?: string;
 
+	/** 匹配第一条 user 消息（子会话首轮后会被 turn-context custom_message 或 steering 消息追加 user 内容）。 */
+	initialUser?: string;
+
 	matchTool?: string;
 
 	nonStream?: boolean;
@@ -61,6 +64,7 @@ function pickRule(rules: MockLlmStep[], messages: RecordedLlmRequest["messages"]
 	const users = messages.filter((m) => m.role === "user");
 	const tools = messages.filter((m) => m.role === "tool");
 	const lastUser = users.length ? contentToText(users[users.length - 1].content) : "";
+	const firstUser = users.length ? contentToText(users[0].content) : "";
 	const lastTool = tools.length ? contentToText(tools[tools.length - 1].content) : "";
 	const blob = JSON.stringify(messages);
 
@@ -72,6 +76,7 @@ function pickRule(rules: MockLlmStep[], messages: RecordedLlmRequest["messages"]
 			if (wantNonStream !== !isStream) return false;
 			if (isContinuationProbe && r.nonStream !== true) return false;
 			if (r.matchLast !== undefined && !lastUser.includes(r.matchLast)) return false;
+			if (r.initialUser !== undefined && !firstUser.includes(r.initialUser)) return false;
 			if (r.matchTool !== undefined && !lastTool.includes(r.matchTool)) return false;
 			if (r.match !== undefined && !blob.includes(r.match)) return false;
 			return true;

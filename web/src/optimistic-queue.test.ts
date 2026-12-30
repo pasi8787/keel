@@ -334,3 +334,22 @@ describe("issue #1229: optimistic queue reconciles by idempotency key", () => {
 		expect(landed.tracker.bridges ?? []).toHaveLength(0);
 	});
 });
+
+describe("interrupt prompt optimistic queue (#1274)", () => {
+	it("writes no optimistic followUp/steering bubble on interrupt, keeps queue=true", () => {
+		const st = makeState({ engineCapabilities: { ...DEFAULT_ENGINE_CAPABILITIES, steer: false } });
+		const a = recordOptimisticQueueAdd(createOptimisticQueueTracker(), st, {
+			text: "打断这条",
+			interrupt: true,
+			queue: false,
+			clientId: "c-int",
+		});
+		expect(a.tracker.adds).toHaveLength(0);
+		const b = recordOptimisticQueueAdd(createOptimisticQueueTracker(), st, {
+			text: "排队这条",
+			queue: true,
+			clientId: "c-q",
+		});
+		expect(b.tracker.adds.map((x) => x.kind)).toEqual(["followUp"]);
+	});
+});

@@ -1,9 +1,10 @@
 import { useEffect, useRef, useState, type MouseEvent as ReactMouseEvent } from "react";
-import { FiCpu, FiDatabase } from "react-icons/fi";
+import { FiActivity, FiCpu, FiDatabase } from "react-icons/fi";
 import { LuMessagesSquare } from "react-icons/lu";
 import { appSend } from "../../app-globals";
 import { HostIcon } from "../../host-icon";
 import { cacheMetrics, estimateStreamTokens, streamRate, trimRateSamples, type RateSample } from "../../cache-stats";
+import { AnalysisPanel } from "../../components/AnalysisPanel";
 import { ContextUsage } from "../../components/ContextUsage";
 import { FooterSlotPopover } from "../../components/FooterSlotPopover";
 import { UsagePanel } from "../../components/UsagePanel";
@@ -13,6 +14,7 @@ import { formatTokens } from "../../format-tokens";
 import { useT } from "../../i18n";
 import type { UiSlotEntry } from "../../ui-slots";
 import type { ChatState } from "../../use-chat";
+import { useFirstTokenAt } from "../../turn-latency";
 import { useUsageSamples } from "../../usage-history";
 
 interface BaseStatusProps {
@@ -166,6 +168,49 @@ export function BarCacheItem({ id, chat, custom, onContextMenu }: BaseStatusProp
 				{custom ? `${custom} ` : ""}
 				<b className={`cache-pct ${hitClass}`}>{hitText}</b>
 			</span>
+		</span>
+	);
+}
+
+export function BarAnalysisItem({ id, chat, custom, onContextMenu }: BaseStatusProps & { chat: ChatState }) {
+	const t = useT();
+	const [open, setOpen] = useState(false);
+	const anchorRef = useRef<HTMLButtonElement | null>(null);
+	const conversationId = chat.state?.conversationId ?? "";
+	const firstTokenAt = useFirstTokenAt(conversationId);
+	const messages = chat.state?.messages ?? [];
+	const partialHistory = (chat.state?.historyStart ?? 0) > 0;
+	const tip = t("analysisPanelOpen");
+
+	return (
+		<span
+			className="bar-item status-item status-analysis bar-item-analysis"
+			title={tip}
+			data-tip={tip}
+			onContextMenu={onContextMenu}
+			data-bar-item={id}
+		>
+			<button
+				ref={anchorRef}
+				type="button"
+				className="bar-item-cost-btn"
+				aria-label={t("analysisPanelOpen")}
+				aria-haspopup="dialog"
+				aria-expanded={open}
+				onClick={() => setOpen((value) => !value)}
+			>
+				<FiActivity className="bar-item-icon" />
+				<span className="bar-item-text">{custom || t("analysis")}</span>
+			</button>
+			{open ? (
+				<AnalysisPanel
+					messages={messages}
+					firstTokenAt={firstTokenAt}
+					partialHistory={partialHistory}
+					anchor={anchorRef}
+					onClose={() => setOpen(false)}
+				/>
+			) : null}
 		</span>
 	);
 }

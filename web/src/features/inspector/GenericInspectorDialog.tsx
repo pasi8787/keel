@@ -58,7 +58,7 @@ export function GenericInspectorDialog({
 		() => (isQuestionnaire && args ? parseQuestionnaireArgs(args) : null),
 		[isQuestionnaire, args],
 	);
-
+	const isQuestionnaireWaiting = state.statusClass === "run";
 	const isSubagent = name === "conversation";
 
 	const hasRichView = Boolean(
@@ -184,7 +184,9 @@ export function GenericInspectorDialog({
 									details={details}
 									output={output}
 									isError={isError}
-									waiting={state.statusClass === "run"}
+									waiting={isQuestionnaireWaiting}
+									toolCallId={state.toolCallId}
+									canReask={Boolean(state.toolCallId && !isQuestionnaireWaiting)}
 								/>
 							)}
 							{isSubagent && (

@@ -265,6 +265,35 @@ export const MessageList = memo(function MessageList({
 		return m;
 	}, [state.messages, previewMessages]);
 	const questionAttachments = useMemo(() => collectQuestionAttachments(state.messages), [state.messages]);
+	const toolReaskInfo = useMemo(() => {
+		const map = new Map<string, Map<number, { userText: string; attachments?: PromptAttachment[] }>>();
+		let lastUserIdx = -1;
+		for (let i = 0; i < state.messages.length; i++) {
+			const m = state.messages[i];
+			if (m.role === "user") lastUserIdx = i;
+			if (!m.content.some((b) => b.type === "toolCall")) continue;
+			const inner = map.get(m.id) ?? new Map<number, { userText: string; attachments?: PromptAttachment[] }>();
+			m.content.forEach((b, idx) => {
+				if (b.type !== "toolCall") return;
+				const userMsg = lastUserIdx >= 0 ? state.messages[lastUserIdx] : undefined;
+				const userText = userMsg
+					? userMsg.content
+							.map((cb) => (cb.type === "text" ? cb.text : ""))
+							.filter(Boolean)
+							.join("\n")
+							.trim()
+					: "";
+				const atts = userMsg ? questionAttachments.get(userMsg.id) : undefined;
+				inner.set(idx, { userText, ...(atts?.length ? { attachments: atts as PromptAttachment[] } : {}) });
+			});
+			map.set(m.id, inner);
+		}
+		return map;
+	}, [state.messages, questionAttachments]);
+	const questionnaireReaskFor = useCallback(
+		(assistantId: string, blockIndex: number) => toolReaskInfo.get(assistantId)?.get(blockIndex),
+		[toolReaskInfo],
+	);
 	const precedingQuestions = useMemo(() => {
 		const targets = new Map<string, string>();
 		let questionId: string | undefined;
@@ -353,6 +382,17 @@ export const MessageList = memo(function MessageList({
 
 		return foldQuietItems(items, { toolResults });
 	}, [displayMessages, clusterOptions, quietActive, toolResults]);
+
+	/** 簇皮肤水位：一旦某簇被判为「有正文」（contents），就不再退回纯工具皮肤（trail）。 */
+	const clusterSkinRef = useRef(new Map<string, true>());
+	useEffect(() => {
+		const live = new Set<string>();
+		for (const it of clusteredItems) if (it.type === "tool_cluster") live.add(it.id);
+		// eslint-disable-next-line unicorn/no-useless-spread -- 边删边迭代，先拷一份 key
+		for (const id of [...clusterSkinRef.current.keys()]) {
+			if (!live.has(id)) clusterSkinRef.current.delete(id);
+		}
+	}, [clusteredItems]);
 
 	useEffect(() => {
 		if (readOnly || preview || state.messages.length === 0 || clusteredItems.length > 0 || !hasEarlier) return;
@@ -600,7 +640,11 @@ export const MessageList = memo(function MessageList({
 			(state.streamingMessage ? m.id === state.streamingMessage.id : state.isStreaming && m.id === lastId) &&
 			(m.role === "assistant" || !m.role);
 		const renderKey = stableKeyMap.get(m.id) ?? m.id;
-		const effectiveToolsWrap = isDenseCluster ? (isStreamingThis ? toolsWrap : false) : toolsWrap;
+		// 正在生成的那一条一律折叠（思考看 head 里的滚动预览，工具看 head 里的一句话摘要）：
+		// 中途「展开→下一个来了再收起」会让整段内容上下弹，看起来就是工具卡在跳。
+		// 密集工具簇（≥4 个纯工具块）连收尾后也保持折叠，保持一条长工具的观感一致。
+		const effectiveToolsWrap = isStreamingThis || isDenseCluster ? false : toolsWrap;
+		const effectiveThinkingWrap = isStreamingThis ? false : thinkingWrap;
 		return (
 			<Message
 				uiMessageActions={uiMessageActions}
@@ -618,9 +662,10 @@ export const MessageList = memo(function MessageList({
 				onRetry={!readOnly && m.id === lastId ? onRetry : undefined}
 				toolsWrap={effectiveToolsWrap}
 				toolImages={toolImages}
-				thinkingWrap={thinkingWrap}
+				thinkingWrap={effectiveThinkingWrap}
 				isLast={m.id === lastId}
 				onEdit={readOnly || isPreviewMessage ? undefined : onEdit}
+				questionnaireReaskFor={readOnly || isPreviewMessage || !onEdit ? undefined : questionnaireReaskFor}
 				readOnly={readOnly || isPreviewMessage}
 				messageLabel={messageLabels?.get(m.id)}
 				onRollbackEdit={rollbackEdit}
@@ -738,7 +783,13 @@ export const MessageList = memo(function MessageList({
 						const isClusterPinned = item.messages.some((m) => pinned.has(m.id));
 						const isClusterAlways = item.messages.some((m) => alwaysSet.has(m.id));
 						const isClusterHidden = effectiveHidden.has(item.id);
-						const transparent = !flowStream && !item.messages.every(isPureToolMessage);
+						// 皮肤（trail / contents）一旦变成「有正文」就不再退回纯工具皮肤：
+						// 流式期那段正在生成的回复从「只有思考」长到「有正文」时，
+						// 外框一掉、整簇文字和工具卡会同时位移，看起来就是工具卡在跳。这里只允许单向前进。
+						const settledBody = item.messages.some((m) => m.id !== streamingId && !isPureToolMessage(m));
+						const bodySticky = clusterSkinRef.current.has(item.id);
+						const transparent = !flowStream && (bodySticky || settledBody);
+						if (transparent) clusterSkinRef.current.set(item.id, true);
 						const showCluster =
 							!virtualOn || isStreamingCluster || isClusterPinned || isClusterAlways || !isClusterHidden;
 						const isDenseCluster = item.messages.filter(isPureToolMessage).length >= 4;
@@ -861,11 +912,12 @@ export const MessageList = memo(function MessageList({
 								streaming={isStreamingThis}
 								onKillBash={readOnly ? undefined : onKillBash}
 								onRetry={!readOnly && m.id === lastId ? onRetry : undefined}
-								toolsWrap={toolsWrap}
+								toolsWrap={isStreamingThis ? false : toolsWrap}
 								toolImages={toolImages}
-								thinkingWrap={thinkingWrap}
+								thinkingWrap={isStreamingThis ? false : thinkingWrap}
 								isLast={m.id === lastId}
 								onEdit={readOnly || isPreviewMessage ? undefined : onEdit}
+								questionnaireReaskFor={readOnly || isPreviewMessage || !onEdit ? undefined : questionnaireReaskFor}
 								readOnly={readOnly || isPreviewMessage}
 								messageLabel={messageLabels?.get(m.id)}
 								onRollbackEdit={rollbackEdit}

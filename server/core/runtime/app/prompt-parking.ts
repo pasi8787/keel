@@ -3,10 +3,28 @@ import type { TurnInput } from "../contracts/session.js";
 
 const MAX_PARKED = 64;
 
-export class PromptParking {
-	private readonly queues = new Map<string, TurnInput[]>();
+/**
+ * 压缩暂存时的原始投递策略：
+ * - notice：系统/子代理通知等旁述，回投用 steer 送达，绝不触发主动打断（abort）；
+ * - queue：用户显式排队（followUp），回投绝不转 steer、绝不 abort；
+ * - direct：用户立即发送，回投保留原有立即发送语义（含主动打断判断）。
+ */
+export type ParkedDeliveryPolicy = "notice" | "queue" | "direct";
 
-	park(conversationId: string, input: TurnInput, transport: TransportPort): void {
+export interface ParkedPrompt {
+	input: TurnInput;
+	policy: ParkedDeliveryPolicy;
+}
+
+export class PromptParking {
+	private readonly queues = new Map<string, ParkedPrompt[]>();
+
+	park(
+		conversationId: string,
+		input: TurnInput,
+		transport: TransportPort,
+		policy: ParkedDeliveryPolicy = "notice",
+	): void {
 		const queue = this.queues.get(conversationId) ?? [];
 		if (queue.length >= MAX_PARKED) {
 			transport.send({
@@ -20,10 +38,13 @@ export class PromptParking {
 		this.queues.set(conversationId, [
 			...queue,
 			{
-				...input,
-				...(input.images?.length ? { images: [...input.images] } : {}),
-				...(input.queuedImages?.length ? { queuedImages: [...input.queuedImages] } : {}),
-				...(input.attachments?.length ? { attachments: [...input.attachments] } : {}),
+				input: {
+					...input,
+					...(input.images?.length ? { images: [...input.images] } : {}),
+					...(input.queuedImages?.length ? { queuedImages: [...input.queuedImages] } : {}),
+					...(input.attachments?.length ? { attachments: [...input.attachments] } : {}),
+				},
+				policy,
 			},
 		]);
 
@@ -41,22 +62,29 @@ export class PromptParking {
 		});
 	}
 
-	take(conversationId: string): TurnInput | undefined {
+	/** 按 FIFO 顺序每次取一条（保留各自投递策略），不跨策略合并文本与 clientId。 */
+	takeNext(conversationId: string): ParkedPrompt | undefined {
 		const queue = this.queues.get(conversationId);
-		this.queues.delete(conversationId);
 		if (!queue?.length) return undefined;
-		if (queue.length === 1) return queue[0];
-		const images = queue.flatMap((input) => input.images ?? []);
-		const queuedImages = queue.flatMap((input) => input.queuedImages ?? []);
-		const attachments = queue.flatMap((input) => input.attachments ?? []);
-		return {
-			...(queue[0]?.clientId ? { clientId: queue[0].clientId } : {}),
-			text: queue.map((input) => input.text).join("\n\n"),
-			visibleText: queue.map((input) => input.visibleText ?? input.text).join("\n\n"),
-			...(images.length ? { images } : {}),
-			...(queuedImages.length ? { queuedImages } : {}),
-			...(attachments.length ? { attachments } : {}),
-		};
+		const head = queue.shift()!;
+		if (queue.length === 0) this.queues.delete(conversationId);
+		else this.queues.set(conversationId, queue);
+		return head;
+	}
+
+	drainBatch(conversationId: string): ParkedPrompt[] {
+		const queue = this.queues.get(conversationId) ?? [];
+		this.queues.delete(conversationId);
+		return queue;
+	}
+
+	requeueFront(conversationId: string, items: readonly ParkedPrompt[]): void {
+		if (items.length === 0) return;
+		this.queues.set(conversationId, [...items, ...(this.queues.get(conversationId) ?? [])]);
+	}
+
+	has(conversationId: string): boolean {
+		return (this.queues.get(conversationId)?.length ?? 0) > 0;
 	}
 }
 

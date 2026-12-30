@@ -74,6 +74,9 @@ export interface ClientAssemblyContext {
 	deliverTo: (clientId: string, msg: ServerMessage) => void;
 
 	forwardSharedSnapshot: (clientId: string, product: SnapshotProduct, options?: SnapshotDeliveryOptions) => void;
+	sharedViewerEntryOf?: (
+		viewerId: string,
+	) => { ownerId: string; conversationId: string; readOnly: boolean } | undefined;
 	runtimes: Map<string, ClientRuntime>;
 	sockets: ReadonlyMap<string, Set<FrameSender>>;
 
@@ -313,6 +316,16 @@ export function assembleClient(ctx: ClientAssemblyContext): {
 
 	runtime = new ClientRuntime({
 		clientId,
+		sharedFileScope: () => {
+			const entry = ctx.sharedViewerEntryOf?.(runtime.clientId);
+			if (!entry) return undefined;
+			const ownerRt = ctx.runtimes.get(entry.ownerId);
+			const targetConv = ownerRt?.registry.get(entry.conversationId);
+			const targetCwd = targetConv?.meta.cwd;
+			// 只看服务端已验证的共享目标会话目录：绝不借用持有方当前活动会话（可能已切到 C）。
+			if (!targetCwd) return undefined;
+			return { cwd: targetCwd, readOnly: entry.readOnly };
+		},
 		cwd,
 		onDispose: () => markerPort?.dispose?.(),
 		workspaceRoots: cwd ? stateStore.getWorkspaceRoots(clientId, cwd) : [],

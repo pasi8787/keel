@@ -18,6 +18,7 @@ import { makeTerminalBridge, type TerminalOwnerKind, type TerminalWriter } from 
 import type { ClientMessage, UiPendingQuestion } from "../../types";
 import { currentUiLocale, UI_LOCALE_EVENT } from "../../ui-locale.js";
 import { recordUsageSample } from "../../usage-history";
+import { hasStreamedToken, recordFirstToken } from "../../turn-latency";
 
 function readUiLocale(): string {
 	return currentUiLocale();
@@ -372,6 +373,14 @@ export function useChat() {
 		if (!state) return;
 		recordUsageSample({ conversationId: state.conversationId, engine: chat.engine ?? "pi", stats: state.stats });
 	}, [chat.state, chat.engine]);
+
+	useEffect(() => {
+		const state = chat.state;
+		const streaming = state?.streamingMessage;
+		if (!state || !streaming) return;
+		if (!hasStreamedToken(streaming.content)) return;
+		recordFirstToken({ conversationId: state.conversationId, messageId: streaming.id });
+	}, [chat.state]);
 
 	const dismissNotice = useCallback((id: number) => dispatch({ type: "dismiss_notice", id }), []);
 

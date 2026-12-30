@@ -338,7 +338,7 @@ export const DEFAULT_DARK_MINIMAL_SETTINGS: ClientSettings = Object.freeze({
 	goalModeEnabled: false,
 	parallelReminderEnabled: true,
 	thinkingWrap: false,
-	toolsWrap: true,
+	toolsWrap: false,
 	toolImagesEnabled: true,
 	keepRecentMessages: DEFAULT_KEEP_RECENT_MESSAGES,
 	compactionPreviewTurns: DEFAULT_COMPACTION_PREVIEW_TURNS,

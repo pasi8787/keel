@@ -1,4 +1,4 @@
-import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { FiCheck, FiCheckCircle, FiClock, FiCopy, FiCpu } from "react-icons/fi";
 import { useT } from "../i18n";
 import { useCopyFeedback } from "../use-copy-feedback";
@@ -139,6 +139,26 @@ export const ThinkingBlock = memo(function ThinkingBlock({
 	const headTitle = shown ? t("collapseMsg") : preview ? `${t("expandMsg")} · ${preview}` : t("expandMsg");
 
 	const rootRef = useRef<HTMLDivElement>(null);
+
+	// 流式期思考正文装在定高滚动区里：正文一直变长也不会把下面的工具卡/回复一路顶着走。
+	// 只有「用户没有主动往上翻」时才跟底。
+	const bodyRef = useRef<HTMLDivElement>(null);
+	const followRef = useRef(true);
+	const handleBodyScroll = useCallback(() => {
+		const el = bodyRef.current;
+		if (!el) return;
+		followRef.current = el.scrollHeight - el.scrollTop - el.clientHeight <= 24;
+	}, []);
+	useLayoutEffect(() => {
+		const el = bodyRef.current;
+		if (!el) return;
+		if (!activeStream) {
+			followRef.current = true;
+			return;
+		}
+		if (followRef.current) el.scrollTop = el.scrollHeight;
+	}, [activeStream, bodyText]);
+
 	const isFlow = isFlowMode(rootRef.current);
 
 	const timeRange = resolveThinkingTimeRange(
@@ -158,6 +178,11 @@ export const ThinkingBlock = memo(function ThinkingBlock({
 		activeStream && timeRange.start !== undefined ? Math.max(0, nowTick - timeRange.start) : undefined;
 
 	const settledStatus = displayDuration ? `${t("done")} (${displayDuration})` : t("done");
+	// 折叠的 head 上直接给耗时：一眼看出这次思考花了多久，不用展开
+	const headDuration =
+		activeStream && liveElapsed !== undefined
+			? formatDuration(liveElapsed)
+			: displayDuration || (timeRange.durationMs !== undefined ? formatDuration(timeRange.durationMs) : "");
 	const livePatch: Partial<ToolInspectorState> = {
 		status: activeStream ? t("thinkingNow") : settledStatus,
 		statusClass: activeStream ? "run" : "ok",
@@ -310,6 +335,15 @@ export const ThinkingBlock = memo(function ThinkingBlock({
 				titleClassName="thinking-label"
 				after={
 					<>
+						{headDuration && (
+							<span
+								className="thinking-duration toolcall-timeout"
+								title={activeStream ? t("thinkingNow") : settledStatus}
+								aria-label={activeStream ? t("thinkingNow") : settledStatus}
+							>
+								{headDuration}
+							</span>
+						)}
 						<span
 							className="thinking-status toolcall-status"
 							title={activeStream ? t("thinkingNow") : t("done")}
@@ -332,13 +366,12 @@ export const ThinkingBlock = memo(function ThinkingBlock({
 					</>
 				}
 			>
-				{activeStream && shown ? (
-					<span className="thinking-live-label">
-						{t("thinkingNow")}
-						<span className="dots" />
-					</span>
-				) : activeStream ? (
-					preview ? (
+				<span className="thinking-head-label">
+					{activeStream ? t("thinkingNow") : t("thinking")}
+					{activeStream && <span className="dots" />}
+				</span>
+				{!shown && preview ? (
+					activeStream ? (
 						<span className="thinking-preview-live">
 							<span className="thinking-preview-viewport">
 								<span className="thinking-preview-track">
@@ -348,18 +381,17 @@ export const ThinkingBlock = memo(function ThinkingBlock({
 							</span>
 						</span>
 					) : (
-						<span className="thinking-live-label">
-							{t("thinkingNow")}
-							<span className="dots" />
-						</span>
+						<span className="thinking-summary-text">{preview}</span>
 					)
-				) : preview ? (
-					<span className="thinking-summary-text">{preview}</span>
 				) : null}
 			</CollapsibleHead>
 			{!isFlow && shown && (
 				<>
-					<div className="thinking-body">
+					<div
+						className={`thinking-body${activeStream ? " thinking-body-live" : ""}`}
+						ref={bodyRef}
+						onScroll={activeStream ? handleBodyScroll : undefined}
+					>
 						{bodyText}
 						{activeStream && <span className="stream-cursor" />}
 					</div>

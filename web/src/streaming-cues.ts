@@ -24,11 +24,11 @@ export interface StreamingCueConversation {
 export function diffStreamingCues(
 	prevMap: Map<string, boolean> | null,
 	activeId: string | null,
-
 	activeStreaming: boolean | null,
 	conversations: readonly StreamingCueConversation[],
 	prevActiveId?: string | null,
 	activeCompletionPending = false,
+	prevRowStreaming?: ReadonlySet<string>,
 ): StreamingCuesDiff {
 	const currentMap = new Map<string, boolean>();
 	for (const c of conversations) {
@@ -58,6 +58,7 @@ export function diffStreamingCues(
 	for (const [id, wasStreaming] of prevMap.entries()) {
 		if (!wasStreaming) continue;
 		if (currentMap.has(id) && !currentMap.get(id)) {
+			if (id === prevActiveId && id !== activeId && prevRowStreaming && !prevRowStreaming.has(id)) continue;
 			const c = conversations.find((item) => item.id === id);
 			if (c?.canceled || c?.error) continue;
 			finishedConvs.push({

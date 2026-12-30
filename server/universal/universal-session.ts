@@ -88,7 +88,7 @@ import {
 } from "./turn-abort.js";
 import { continueUniversalTurn, handleActiveTurnInput, type UniversalTurnRunHost } from "./turn-run.js";
 import type { TurnSubmitVerdict } from "../core/runtime/contracts/session.js";
-import { deleteUniversalMessage, type TranscriptEditHost } from "./transcript-edits.js";
+import { deleteUniversalMessage, reaskUniversalFromTool, type TranscriptEditHost } from "./transcript-edits.js";
 import {
 	createAcpReplayState,
 	getLiveSubagentsCount,
@@ -845,6 +845,9 @@ export class UniversalSession implements DispatchSession {
 		return this.engineCapabilities();
 	}
 
+	get engineId(): ToolBridgeEngineId {
+		return this.engine;
+	}
 	private engineCapabilities(): AgentEngineCapabilities {
 		const driver = this.conversationDrivers.get(this.activeConvId) ?? this.driver;
 		return driver.getEngineCapabilities?.() ?? DEFAULT_UNIVERSAL_CAPABILITIES;
@@ -933,10 +936,21 @@ export class UniversalSession implements DispatchSession {
 		text: string;
 		attachments?: PromptAttachment[];
 		queue?: boolean;
+		interrupt?: boolean;
 		clientId?: string;
 		controllerId?: string;
-	}): Promise<void> {
-		await this.prompt(req.text, req.attachments, req.queue, this.activeConv, "", req.clientId, req.controllerId);
+	}): Promise<TurnSubmitVerdict | void> {
+		return this.prompt(
+			req.text,
+			req.attachments,
+			req.queue,
+			this.activeConv,
+			"",
+			req.clientId,
+			req.controllerId,
+			false,
+			req.interrupt === true,
+		);
 	}
 
 	async prompt(
@@ -948,6 +962,7 @@ export class UniversalSession implements DispatchSession {
 		clientId?: string,
 		controllerId?: string,
 		internal = false,
+		interrupt = false,
 	): Promise<TurnSubmitVerdict> {
 		const targetCwd = targetConv.cwd ?? this.cwd;
 		const activeTurn = this.activeTurns.get(targetConv.id);
@@ -960,6 +975,7 @@ export class UniversalSession implements DispatchSession {
 			abortRequested: this.conversationAborts.has(targetConv.id),
 			activeTurn,
 			queueRequested: queue === true,
+			interruptRequested: interrupt && queue !== true,
 			isSlash,
 		});
 		if (open.kind === "read-only") {
@@ -977,7 +993,7 @@ export class UniversalSession implements DispatchSession {
 		if (!internal && !this.idempotency.claim(targetConv.id, clientId)) return { ok: true };
 
 		const host = this as unknown as UniversalTurnRunHost;
-		if (activeTurn && (open.kind === "queue-follow-up" || open.kind === "deliver")) {
+		if (activeTurn && (open.kind === "queue-follow-up" || open.kind === "deliver" || open.kind === "abort-resend")) {
 			const active = { turn: activeTurn, open, text, attachments, clientId, controllerId, isSlash };
 			if (await handleActiveTurnInput(host, active)) return { ok: true };
 		}
@@ -1200,8 +1216,11 @@ export class UniversalSession implements DispatchSession {
 		this.approvals.denyPending(reason, conversationId);
 	}
 
-	private async abortConversation(conversationId: string): Promise<void> {
-		return abortUniversalConversation(this.turnAbortHost(), conversationId);
+	private async abortConversation(
+		conversationId: string,
+		options?: { preserveQueue?: boolean; silent?: boolean },
+	): Promise<void> {
+		return abortUniversalConversation(this.turnAbortHost(), conversationId, options);
 	}
 
 	async abort(conversationId?: string): Promise<void> {
@@ -1316,12 +1335,12 @@ export class UniversalSession implements DispatchSession {
 		return this.conversations.has(id);
 	}
 
-	async switchConversation(id: string, notifyTransition = true): Promise<void> {
-		await switchUniversalConversation(this.workspaceOpsHost(), id, notifyTransition);
+	async switchConversation(id: string, notifyTransition = true): Promise<boolean> {
+		return switchUniversalConversation(this.workspaceOpsHost(), id, notifyTransition);
 	}
 
-	async switchSession(path: string, sessionId?: string): Promise<void> {
-		await switchUniversalSession(this.workspaceOpsHost(), path, sessionId);
+	async switchSession(path: string, sessionId?: string): Promise<boolean> {
+		return switchUniversalSession(this.workspaceOpsHost(), path, sessionId);
 	}
 
 	async setPlanMode(enabled: boolean, conversationId?: string): Promise<void> {
@@ -1511,6 +1530,22 @@ export class UniversalSession implements DispatchSession {
 		conversationId?: string,
 	): Promise<void> {
 		await editUniversalMessage(this.conversationBranchingHost(), messageId, text, attachments, conversationId);
+	}
+
+	async reaskFromTool(
+		toolCallId: string,
+		text: string,
+		attachments?: PromptAttachment[],
+		conversationId?: string,
+	): Promise<void> {
+		await reaskUniversalFromTool(
+			this.transcriptEditHost(),
+			(text, atts, conv) => this.prompt(text, atts, undefined, conv),
+			toolCallId,
+			text,
+			attachments,
+			conversationId,
+		);
 	}
 
 	private conversationBranchingHost(): ConversationBranchingHost {

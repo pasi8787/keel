@@ -50,6 +50,14 @@ export interface UiBashBlock {
 export type UiContentBlock =
 	UiTextBlock | UiThinkingBlock | UiToolCallBlock | UiImageBlock | UiBashBlock | { type: string; [k: string]: unknown };
 
+export interface UiMessageUsage {
+	input: number;
+	output: number;
+	cacheRead: number;
+	cacheWrite: number;
+	reasoning?: number;
+}
+
 export interface UiMessage {
 	id: string;
 
@@ -61,6 +69,7 @@ export interface UiMessage {
 	model?: string;
 	provider?: string;
 	usageCost?: number;
+	usage?: UiMessageUsage;
 	stopReason?: string;
 	errorMessage?: string;
 

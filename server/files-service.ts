@@ -246,6 +246,7 @@ export interface FilesHost {
 	getActiveCwd: () => string;
 	getLang?: () => ServerLang;
 	getUploadMaxBytes?: () => number;
+	onReadOnlyReject?: (operation: string) => boolean;
 
 	revealLaunch?: (absPath: string, isDir: boolean) => Promise<ShellLaunch>;
 }
@@ -813,6 +814,7 @@ export class FilesService {
 					if (office) {
 						this.host.emit({
 							type: "file_content",
+							cwd: root,
 							path: rel,
 							name,
 							text: office.text,
@@ -831,6 +833,7 @@ export class FilesService {
 			if (kind === "image" || kind === "video" || kind === "audio" || kind === "pdf") {
 				this.host.emit({
 					type: "file_content",
+					cwd: root,
 					path: rel,
 					name,
 					text: "",
@@ -850,6 +853,7 @@ export class FilesService {
 				if (looksLikeText(data)) {
 					this.host.emit({
 						type: "file_content",
+						cwd: root,
 						path: rel,
 						name,
 						text: decodeText(data),
@@ -862,6 +866,7 @@ export class FilesService {
 				} else {
 					this.host.emit({
 						type: "file_content",
+						cwd: root,
 						path: rel,
 						name,
 						text: hexDump(data),
@@ -885,16 +890,33 @@ export class FilesService {
 		}
 	}
 
-	async writeFile(relPath: string, text: string): Promise<void> {
-		const root = this.host.getCwd();
-		if (isRemoteWorkspaceUri(root)) {
-			await this.writeRemoteFile(root, relPath, text);
+	async writeFile(relPath: string, text: string, baseCwd?: string): Promise<void> {
+		if (this.host.onReadOnlyReject?.("write_file")) {
+			this.host.emit({ type: "file_write_result", path: relPath, ok: false, error: "Read-only shared view" });
 			return;
 		}
+		const root = this.host.getCwd();
 		const emitFail = (textMsg: string, textEn: string, level: "warning" | "error" = "error") => {
 			this.host.emit({ type: "notice", level, text: textMsg, textEn });
 			this.host.emit({ type: "file_write_result", path: relPath, ok: false, error: textEn });
 		};
+		if (baseCwd !== undefined) {
+			const norm = (p: string) =>
+				resolve(p)
+					.replace(/[\/]+$/, "")
+					.toLowerCase();
+			if (!isAbsoluteWirePath(relPath) && norm(baseCwd) !== norm(root)) {
+				emitFail(
+					`保存已取消：文件打开后工作区已从 ${baseCwd} 切换为 ${root}。草稿已保留，请切回原项目后保存。`,
+					`Save canceled: workspace changed from ${baseCwd} to ${root} after the file was opened. Your draft is kept; switch back to save.`,
+				);
+				return;
+			}
+		}
+		if (isRemoteWorkspaceUri(root)) {
+			await this.writeRemoteFile(root, relPath, text);
+			return;
+		}
 		try {
 			const absWire = isAbsoluteWirePath(relPath);
 			let abs: string;
@@ -935,6 +957,7 @@ export class FilesService {
 	}
 
 	async uploadFile(relDir: string, name: string, data: string, uploadId?: string): Promise<void> {
+		if (this.host.onReadOnlyReject?.("upload_file")) return;
 		const root = this.host.getCwd();
 		if (isRemoteWorkspaceUri(root)) {
 			await this.uploadRemoteFile(root, relDir, name, data, uploadId);
@@ -1129,6 +1152,7 @@ export class FilesService {
 	}
 
 	async createEntry(dir: string, name: string, kind: "file" | "dir"): Promise<void> {
+		if (this.host.onReadOnlyReject?.("create_entry")) return;
 		const rawCwd = this.host.getCwd();
 		if (isRemoteWorkspaceUri(rawCwd)) {
 			await this.createRemoteEntry(rawCwd, dir, name, kind);
@@ -1168,6 +1192,7 @@ export class FilesService {
 	}
 
 	async renameEntry(path: string, newName: string): Promise<void> {
+		if (this.host.onReadOnlyReject?.("rename_entry")) return;
 		const rawCwd = this.host.getCwd();
 		if (isRemoteWorkspaceUri(rawCwd)) {
 			await this.renameRemoteEntry(rawCwd, path, newName);
@@ -1207,6 +1232,7 @@ export class FilesService {
 	}
 
 	async deleteEntry(path: string): Promise<void> {
+		if (this.host.onReadOnlyReject?.("delete_entry")) return;
 		const rawCwd = this.host.getCwd();
 		if (isRemoteWorkspaceUri(rawCwd)) {
 			await this.deleteRemoteEntry(rawCwd, path);
@@ -1235,6 +1261,7 @@ export class FilesService {
 	}
 
 	async copyEntry(src: string, destDir: string, move?: boolean): Promise<void> {
+		if (this.host.onReadOnlyReject?.("copy_entry")) return;
 		const rawCwd = this.host.getCwd();
 		if (isRemoteWorkspaceUri(rawCwd)) {
 			await this.copyRemoteEntry(rawCwd, src, destDir, move);
@@ -1727,6 +1754,7 @@ export class FilesService {
 					if (office) {
 						this.host.emit({
 							type: "file_content",
+							cwd: rawCwd,
 							path: t.rel,
 							name,
 							text: office.text,
@@ -1745,6 +1773,7 @@ export class FilesService {
 			if (kind === "image" || kind === "video" || kind === "audio" || kind === "pdf") {
 				this.host.emit({
 					type: "file_content",
+					cwd: rawCwd,
 					path: t.rel,
 					name,
 					text: "",
@@ -1760,6 +1789,7 @@ export class FilesService {
 			if (looksLikeText(data)) {
 				this.host.emit({
 					type: "file_content",
+					cwd: rawCwd,
 					path: t.rel,
 					name,
 					text: decodeText(data),
@@ -1772,6 +1802,7 @@ export class FilesService {
 			} else {
 				this.host.emit({
 					type: "file_content",
+					cwd: rawCwd,
 					path: t.rel,
 					name,
 					text: hexDump(data),

@@ -12,7 +12,7 @@ import { DeviceDirectory } from "./DeviceDirectory";
 const SHEET_DISMISS = 80;
 
 export function BrandDeviceMenu({
-	label = "pi-web-ui",
+	label = "keel",
 	barItem = false,
 	onContextMenu,
 }: {

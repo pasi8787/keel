@@ -53,6 +53,7 @@ function rowFor(
 ): ElsewhereRunning {
 	const isSubagent = Boolean(conv.isSubagent);
 	return {
+		engine: session.engineId,
 		title: conv.title,
 		cwd: conv.cwd ?? session.cwd,
 		isStreaming: streaming,

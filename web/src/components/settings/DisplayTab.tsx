@@ -117,14 +117,14 @@ export function DisplayTab({
 				<ToggleRow
 					title={t("thinkingWrap")}
 					tip={t("thinkingWrapDesc")}
-					enabled={settings.thinkingWrap ?? true}
-					onToggle={() => onPatch({ thinkingWrap: !(settings.thinkingWrap ?? true) })}
+					enabled={settings.thinkingWrap ?? false}
+					onToggle={() => onPatch({ thinkingWrap: !(settings.thinkingWrap ?? false) })}
 				/>
 				<ToggleRow
 					title={t("toolsWrap")}
 					tip={t("toolsWrapDesc")}
-					enabled={settings.toolsWrap ?? true}
-					onToggle={() => onPatch({ toolsWrap: !(settings.toolsWrap ?? true) })}
+					enabled={settings.toolsWrap ?? false}
+					onToggle={() => onPatch({ toolsWrap: !(settings.toolsWrap ?? false) })}
 				/>
 				<ToggleRow
 					title={t("toolImages")}

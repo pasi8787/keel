@@ -143,6 +143,7 @@ function toolIconClass(name: string): string {
 const ToolCallCard = memo(function ToolCallCard({
 	block,
 	view,
+	questionnaireReask,
 	onKillBash,
 	wrap = true,
 	showImages = true,
@@ -191,6 +192,17 @@ const ToolCallCard = memo(function ToolCallCard({
 		exitHint,
 	} = status;
 	const isBashRunning = isBash && (running || (!view.result && !interrupted));
+
+	// 折叠时 head 上给一行「正在跑什么」的活摘要：跑动中的最后一行输出（命令本身已在 headline 里）。
+	const liveTail = useMemo(() => {
+		if (shown) return "";
+		const raw = view.liveOutput;
+		if (!raw) return "";
+		const lines = raw.split(/\r?\n/).filter((line) => line.trim().length > 0);
+		const last = (lines[lines.length - 1] ?? "").replace(/\s+/g, " ").trim();
+		if (!last) return "";
+		return last.length > 96 ? `…${last.slice(-96)}` : last;
+	}, [shown, view.liveOutput]);
 
 	const output = useMemo(() => {
 		if (!shown) return "";
@@ -405,6 +417,11 @@ const ToolCallCard = memo(function ToolCallCard({
 							</span>
 						)}
 						<ToolCardHeadline headline={headline} target={fileTarget} />
+						{liveTail && (
+							<span className="toolcall-live-tail" title={liveTail}>
+								{liveTail}
+							</span>
+						)}
 						{fileChangeData && (fileChangeData.stats.additions > 0 || fileChangeData.stats.deletions > 0) && (
 							<span
 								className="toolcall-diff-badge"
@@ -476,6 +493,7 @@ const ToolCallCard = memo(function ToolCallCard({
 					codemodeArgs={codemodeArgs}
 					isQuestionnaire={isQuestionnaire}
 					questionnaireArgs={questionnaireArgs}
+					questionnaireReask={questionnaireReask}
 					isFileChange={isFileChange}
 					bashCommand={bashCommand}
 					hasBgCluster={hasBgCluster}

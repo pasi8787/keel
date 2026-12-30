@@ -114,6 +114,19 @@ export function closeOrphanToolCalls(
 	return dangling.length;
 }
 
+const pendingAfterInterrupt = new Map<string, QueuedMessageEntry[]>();
+
+export function stashQueueAfterInterrupt(conversationId: string, entries: readonly QueuedMessageEntry[]): void {
+	if (entries.length === 0) return;
+	pendingAfterInterrupt.set(conversationId, [...(pendingAfterInterrupt.get(conversationId) ?? []), ...entries]);
+}
+
+export function takeQueueAfterInterrupt(conversationId: string): QueuedMessageEntry[] {
+	const entries = pendingAfterInterrupt.get(conversationId) ?? [];
+	pendingAfterInterrupt.delete(conversationId);
+	return entries;
+}
+
 export function canSteerTurn(turn: ActiveUniversalTurn): boolean {
 	return turn.driver.getEngineCapabilities?.().steer !== false;
 }
@@ -148,6 +161,7 @@ export interface TurnOpenInput {
 	activeTurn?: ActiveUniversalTurn;
 
 	queueRequested?: boolean;
+	interruptRequested?: boolean;
 
 	isSlash?: boolean;
 }
@@ -156,6 +170,7 @@ export type TurnOpenPlan =
 	| { kind: "read-only" }
 	| { kind: "stop" }
 	| { kind: "queue-follow-up" }
+	| { kind: "abort-resend" }
 	| { kind: "deliver"; delivery: LiveDeliveryPlan }
 	| { kind: "proceed" };
 
@@ -177,6 +192,7 @@ export function planTurnOpen(input: TurnOpenInput): TurnOpenPlan {
 	const turn = input.activeTurn;
 	if (!turn) return { kind: "proceed" };
 	if (input.queueRequested === true) return { kind: "queue-follow-up" };
+	if (input.interruptRequested === true) return { kind: "abort-resend" };
 	return {
 		kind: "deliver",
 		delivery: planLiveDelivery(deliveryState(turn, input.isSlash === true, canSteerTurn(turn))),

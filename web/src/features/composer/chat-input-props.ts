@@ -83,6 +83,7 @@ export interface ChatInputProps {
 	dshPresetDefault?: string;
 	dshBlank?: boolean;
 	conversationId?: string;
+	switchUnconfirmed?: boolean;
 	planMode?: boolean;
 	sessionDraft?: { text: string; attachments?: DraftAttachmentRef[]; ts: number } | null;
 	sessionId?: string;

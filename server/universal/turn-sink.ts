@@ -37,7 +37,7 @@ export interface UniversalTurnSinkHost {
 	acpHost(): AcpSubagentRuntimeHost;
 	flushSnapshot(forceFull?: boolean): void;
 	scheduleThrottledSnapshot(forceFull?: boolean): void;
-	emitDelta(turn: ActiveUniversalTurn, event: { type: string; delta?: string }): void;
+	emitDelta(turn: ActiveUniversalTurn, event: { type: string; contentIndex?: number; delta?: string }): void;
 	scheduleTurnCheckpoint(turn: ActiveUniversalTurn): void;
 	checkpointTurn(turn: ActiveUniversalTurn): void;
 	finalizeTurn(turn: ActiveUniversalTurn, meta?: AgentTurnMeta): void;
@@ -137,7 +137,11 @@ export function createUniversalTurnSink(
 			} else {
 				turn.streamingMessage.content.push({ type: "thinking", thinking: delta });
 			}
-			host.emitDelta(turn, { type: "thinking_delta", delta });
+			host.emitDelta(turn, {
+				type: "thinking_delta",
+				delta,
+				contentIndex: turn.streamingMessage.content.length - 1,
+			});
 			host.scheduleTurnCheckpoint(turn);
 		},
 		onTextDelta: (delta: string) => {
@@ -170,7 +174,11 @@ export function createUniversalTurnSink(
 					return;
 				}
 			}
-			host.emitDelta(turn, { type: "text_delta", delta });
+			host.emitDelta(turn, {
+				type: "text_delta",
+				delta,
+				contentIndex: turn.streamingMessage.content.length - 1,
+			});
 			host.scheduleTurnCheckpoint(turn);
 		},
 		onToolStart: (callId: string, toolName: string, args: Record<string, unknown>) => {

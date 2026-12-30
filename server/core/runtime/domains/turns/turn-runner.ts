@@ -29,7 +29,8 @@ export interface TurnDeliveryReceipt {
 export interface TurnDeliverOptions {
 	onBeforeStart?: () => void;
 
-	park?(conversationId: string, input: string | TurnInput): boolean;
+	park?(conversationId: string, input: string | TurnInput, policy?: "notice" | "queue" | "direct"): boolean;
+	deliveryPolicy?: "notice" | "queue" | "direct";
 }
 
 export class TurnRejectedError extends Error {
@@ -270,7 +271,7 @@ export class TurnRunner {
 	}
 
 	private parkReceipt(conv: Conversation, input: string | TurnInput, opts?: TurnDeliverOptions): TurnDeliveryReceipt {
-		const parked = opts?.park?.(conv.id, input) ?? false;
+		const parked = opts?.park?.(conv.id, input, opts?.deliveryPolicy ?? "notice") ?? false;
 		if (parked) return { state: "queued" };
 		return { state: "missed", error: `conversation ${conv.id} is compacting and no queue accepted the input` };
 	}

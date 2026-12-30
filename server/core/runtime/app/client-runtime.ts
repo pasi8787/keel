@@ -578,14 +578,17 @@ export class ClientRuntime {
 		}
 		// 门态（压缩 / 退役）由 `TurnRunner.deliver()` 统一判，内核不再在这里分叉一次；
 		// 门关时这一段文字留在压缩队列里，由 `compaction_end` 的排空点重投。
-		const receipt = await this.turns.deliver(conv, opened.session, text, { park: this.parkTurn });
+		const receipt = await this.turns.deliver(conv, opened.session, text, {
+			park: this.parkTurn,
+			deliveryPolicy: "notice",
+		});
 		if (receipt.state === "missed")
 			throw new Error(receipt.error ?? `core: note rejected: ${conversationId} is ${conv.phase}`);
 	}
 
 	/** `deliver()` 的留队口（门关时唯一的去处）：定时唤醒 / 编辑重问 / 系统旁述共用。 */
-	parkTurn = (conversationId: string, input: string | TurnInput): boolean =>
-		this.turnSubmission.park(conversationId, input);
+	parkTurn = (conversationId: string, input: string | TurnInput, policy?: "notice" | "queue" | "direct"): boolean =>
+		this.turnSubmission.park(conversationId, input, policy);
 
 	/**
 	 * 只等「受理」的投递回执（定时任务唤醒原对话，`wakeConversation` 用）。

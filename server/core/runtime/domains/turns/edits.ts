@@ -55,6 +55,12 @@ export interface TurnsEditHandlers {
 		attachments?: readonly PromptAttachment[],
 		conversationId?: string,
 	): Promise<void>;
+	reaskFromTool(
+		toolCallId: string,
+		text: string,
+		attachments?: readonly PromptAttachment[],
+		conversationId?: string,
+	): Promise<void>;
 	deleteMessage(messageId: string, conversationId?: string): Promise<void>;
 	retryLast(conversationId?: string): Promise<void>;
 }
@@ -293,6 +299,57 @@ export function createTurnsEditHandlers(options: TurnsEditDeps): TurnsEditHandle
 				return Promise.resolve();
 			}
 			return runReask(resolve, reask, conv, editor, messageId, trimmed, attachments);
+		},
+
+		async reaskFromTool(toolCallId, text, attachments, conversationId) {
+			const resolve = editorPort("reaskFromTool");
+			const reask = reaskPort("reaskFromTool");
+			const trimmed = text.trim();
+			const hasAttachments = Boolean(attachments && attachments.length > 0);
+			if (!toolCallId || (!trimmed && !hasAttachments)) {
+				notice("warning", "重问内容为空，已取消", "Re-ask content is empty — cancelled");
+				flush();
+				return;
+			}
+			const conv = conversationId ? options.registry.get(conversationId) : options.registry.activeConv();
+			if (!conv) {
+				notice("error", "重新提问失败：对话已不在运行中", "Re-ask failed: conversation is no longer running");
+				flush();
+				return;
+			}
+			const editor = resolve(conv.id);
+			if (!editor) {
+				notice("error", "找不到原提问消息", "Original question message not found");
+				flush();
+				return;
+			}
+			const visible = undeletedContextEntries(editor.contextEntries());
+			const hostEntry = visible.find(
+				(entry) =>
+					entry.type === "message" &&
+					Array.isArray(entry.message?.content) &&
+					(entry.message!.content as Array<{ type?: string; id?: string }>).some(
+						(block) => block?.type === "toolCall" && block.id === toolCallId,
+					),
+			);
+			const idx = hostEntry ? visible.findIndex((entry) => entry.id === hostEntry.id) : -1;
+			let userEntryId: string | undefined;
+			for (let i = idx - 1; i >= 0; i--) {
+				if (isUserMessageEntry(visible[i])) {
+					userEntryId = visible[i].id;
+					break;
+				}
+			}
+			if (!userEntryId) {
+				notice(
+					"error",
+					"找不到这次问卷之前的提问消息（可能已被压缩）",
+					"User message before this questionnaire not found (may have been compacted)",
+				);
+				flush();
+				return;
+			}
+			await runReask(resolve, reask, conv, editor, userEntryId, trimmed, attachments);
 		},
 
 		deleteMessage(messageId, conversationId): Promise<void> {

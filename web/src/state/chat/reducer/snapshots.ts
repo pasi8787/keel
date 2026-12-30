@@ -87,6 +87,38 @@ function nextReaskConversationId(prev: string | null, next: UiState): string | n
 	return prev;
 }
 
+/** 该连接纪元 + 该对话上已经应用过的最大快照 rev；没有记录（或换了纪元/对话）返回 -1。 */
+function revFloorOf(state: ChatState, conversationId: string | undefined): number {
+	const floor = state.snapshotRevFloor;
+	if (!floor || floor.epoch !== (state.connectionEpoch ?? 0)) return -1;
+	if (floor.conversationId && floor.conversationId !== conversationId) return -1;
+	return floor.rev;
+}
+
+/** 单调推进水位；没变就不产生补丁（避免无意义的新对象）。 */
+function revFloorPatch(state: ChatState, conversationId: string | undefined, rev: unknown): Partial<ChatState> {
+	if (typeof rev !== "number" || !Number.isFinite(rev)) return {};
+	const epoch = state.connectionEpoch ?? 0;
+	const prev = revFloorOf(state, conversationId);
+	const next = Math.max(prev, rev);
+	const same =
+		state.snapshotRevFloor?.epoch === epoch &&
+		state.snapshotRevFloor?.rev === next &&
+		state.snapshotRevFloor?.conversationId === conversationId;
+	return same ? {} : { snapshotRevFloor: { epoch, rev: next, conversationId } };
+}
+
+/**
+ * 迟到的旧整帧：同一对话、rev 比已经画出来的还小 ⇒ 丢掉。
+ * 换对话 / 换连接纪元（重连后服务端 rev 从 1 重开）都不受这条约束。
+ */
+function isStaleSnapshot(state: ChatState, incoming: UiState): boolean {
+	const cur = state.state;
+	if (!cur || cur.conversationId !== incoming.conversationId) return false;
+	if (typeof incoming.rev !== "number" || !Number.isFinite(incoming.rev)) return false;
+	return incoming.rev < revFloorOf(state, incoming.conversationId);
+}
+
 export function reduceSnapshots(state: ChatState, action: Action): ChatState | undefined {
 	switch (action.type) {
 		case "status":
@@ -110,6 +142,7 @@ export function reduceSnapshots(state: ChatState, action: Action): ChatState | u
 				...state,
 
 				connectionEpoch: (state.connectionEpoch ?? 0) + 1,
+				snapshotRevFloor: null,
 				serverVersion: action.serverVersion,
 				engine: action.engine,
 				appVersion: action.appVersion,
@@ -134,6 +167,10 @@ export function reduceSnapshots(state: ChatState, action: Action): ChatState | u
 			return { ...state, engines: action.engines };
 		case "snapshot": {
 			const incoming = action.state;
+			if (isStaleSnapshot(state, incoming)) return state;
+			// 只有真正落到当前画面（或切缓存）的快照才推进水位；写进后台缓存的帧不碰水位，
+			// 免得别的对话的 rev 把当前对话的水位顶掉、守卫形同虚设。
+			const floorPatch = revFloorPatch(state, incoming.conversationId, incoming.rev);
 
 			if (action.cacheOnly && state.state?.conversationId !== incoming.conversationId) {
 				const cached = state.cachedStates?.[incoming.conversationId];
@@ -203,6 +240,7 @@ export function reduceSnapshots(state: ChatState, action: Action): ChatState | u
 				...state,
 				ready: true,
 				state: reconciled.state,
+				...floorPatch,
 				...(reconciled.state.sessionKey ? { activeSessionKey: reconciled.state.sessionKey } : {}),
 				stateFromCache: false,
 				...nextCache,
@@ -240,6 +278,7 @@ export function reduceSnapshots(state: ChatState, action: Action): ChatState | u
 				state: hit,
 				stateFromCache: true,
 				...nextCache,
+				...revFloorPatch(state, hit.conversationId, hit.rev),
 				transition: null,
 				reaskConversationId: nextReaskConversationId(state.reaskConversationId, hit),
 				approval: hit.pendingApproval ?? null,
@@ -279,6 +318,7 @@ export function reduceSnapshots(state: ChatState, action: Action): ChatState | u
 				...state,
 				ready: true,
 				state: merged,
+				...(typeof d.rev === "number" && Number.isFinite(d.rev) ? revFloorPatch(state, d.conversationId, d.rev) : {}),
 				...(merged.sessionKey ? { activeSessionKey: merged.sessionKey } : {}),
 				stateFromCache: false,
 				...upsertCachedState(state.cachedStates, state.cachedStateOrder, merged),
@@ -287,9 +327,7 @@ export function reduceSnapshots(state: ChatState, action: Action): ChatState | u
 				approval: merged.pendingApproval !== undefined ? (merged.pendingApproval ?? null) : state.approval,
 				approvals: merged.pendingApprovals ?? state.approvals,
 
-				activeConversationId: merged.sharedConversation
-					? merged.sessionId || merged.conversationId
-					: merged.conversationId,
+				activeConversationId: merged.conversationId,
 				liveOutputs: pruneLiveOutputs(state.liveOutputs, merged),
 				toolStatuses: pruneToolStatuses(state.toolStatuses, merged),
 			};

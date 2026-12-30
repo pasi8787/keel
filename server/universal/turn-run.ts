@@ -11,7 +11,13 @@ import { PluginTurnTimer } from "../core/runtime/plugin-run-timing.js";
 import type { UniversalSessionStore } from "./session-store.js";
 import type { UniversalConversation } from "./universal-types.js";
 import type { AgentEventSink, AgentTurnMeta, BaseAgentDriver } from "./driver-base.js";
-import { planAfterFailedInject, planIngest, type ActiveUniversalTurn, type TurnOpenPlan } from "./turn-plan.js";
+import {
+	planAfterFailedInject,
+	planIngest,
+	takeQueueAfterInterrupt,
+	type ActiveUniversalTurn,
+	type TurnOpenPlan,
+} from "./turn-plan.js";
 import { runSlashTurn, type UniversalSlashHost } from "./turn-slash.js";
 import { sendTurnPrompt, type UniversalTurnSendHost } from "./turn-send.js";
 import type { TurnSubmitVerdict } from "../core/runtime/contracts/session.js";
@@ -63,7 +69,7 @@ export interface UniversalTurnRunHost {
 		attachments?: PromptAttachment[],
 		clientId?: string,
 	): Promise<boolean>;
-	abortConversation(conversationId: string): Promise<void>;
+	abortConversation(conversationId: string, options?: { preserveQueue?: boolean; silent?: boolean }): Promise<void>;
 	flushSnapshot: SinkHost["flushSnapshot"];
 	scheduleThrottledSnapshot: SinkHost["scheduleThrottledSnapshot"];
 	emitNotice: SinkHost["emitNotice"];
@@ -94,7 +100,7 @@ export interface UniversalTurnRunHost {
 
 export interface ActiveTurnInput {
 	turn: ActiveUniversalTurn;
-	open: Extract<TurnOpenPlan, { kind: "queue-follow-up" } | { kind: "deliver" }>;
+	open: Extract<TurnOpenPlan, { kind: "queue-follow-up" } | { kind: "deliver" } | { kind: "abort-resend" }>;
 	text: string;
 	attachments?: PromptAttachment[];
 	clientId?: string;
@@ -117,6 +123,20 @@ export async function handleActiveTurnInput(host: UniversalTurnRunHost, input: A
 		return true;
 	};
 	if (input.open.kind === "queue-follow-up") return enqueueFollowUp();
+	if (input.open.kind === "abort-resend") {
+		const carry = [...turn.steeringQueue, ...turn.followUpQueue];
+		host.emitNotice(
+			"info",
+			carry.length > 0
+				? `正在打断当前任务并发送新消息（已保留 ${carry.length} 条排队消息）`
+				: "正在打断当前任务并发送新消息...",
+			carry.length > 0
+				? `Interrupting current turn to send now (${carry.length} queued message(s) kept)...`
+				: "Interrupting current turn and sending new message...",
+		);
+		await host.abortConversation(turn.conv.id, { preserveQueue: true, silent: true });
+		return false;
+	}
 
 	let effectivePlan = input.open.delivery;
 	let turnStillActive = true;
@@ -245,7 +265,7 @@ async function runUniversalTurn(host: UniversalTurnRunHost, input: RunTurnInput)
 		steeringInFlight: false,
 		pendingToolResults: [],
 		steeringQueue: [],
-		followUpQueue: [],
+		followUpQueue: takeQueueAfterInterrupt(targetConv.id),
 		pendingToolCalls: 0,
 		runId,
 		controllerId: controllerId ?? host.clientId,

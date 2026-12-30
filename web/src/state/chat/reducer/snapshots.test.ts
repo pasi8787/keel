@@ -185,3 +185,64 @@ describe("reduceSnapshots · 后台完成帧只刷新缓存", () => {
 		expect(next.stateFromCache).toBe(false);
 	});
 });
+
+describe("reduceSnapshots · 迟到的旧整帧不回滚画面", () => {
+	function streamState(rev: number, text: string): UiState {
+		const base = ui("a");
+		return {
+			...base,
+			rev,
+			isStreaming: true,
+			streamingMessage: {
+				id: "stream-1",
+				role: "assistant",
+				content: [{ type: "text", text }],
+				timestamp: 1,
+			} as UiMessage,
+		};
+	}
+
+	it("同一对话里 rev 更小的整帧被丢弃，已经画出来的最终回复不会退回上一拍", () => {
+		const applied = reduceSnapshots(stateOf({ activeConversationId: "a" }), {
+			type: "snapshot",
+			state: streamState(10, "最终回复"),
+		})!;
+		const stale = streamState(7, "");
+		const next = reduceSnapshots(applied, { type: "snapshot", state: stale })!;
+		expect(next).toBe(applied);
+		expect(next.state?.streamingMessage?.content[0]).toEqual({ type: "text", text: "最终回复" });
+	});
+
+	it("同一对话里更大的 rev 正常落地并推进水位", () => {
+		const state = stateOf({ state: streamState(10, "最终"), activeConversationId: "a" });
+		const fresh = streamState(11, "最终回复");
+		const next = reduceSnapshots(state, { type: "snapshot", state: fresh })!;
+		expect(next.state).toBe(fresh);
+		expect(next.snapshotRevFloor).toEqual({ epoch: 0, rev: 11, conversationId: "a" });
+	});
+
+	it("重连后服务端 rev 从 1 重开，新纪元的整帧不被水位挡住", () => {
+		const applied = reduceSnapshots(stateOf({ state: streamState(10, "旧"), activeConversationId: "a" }), {
+			type: "snapshot",
+			state: streamState(12, "旧"),
+		})!;
+		const ready = reduceSnapshots(applied, { type: "ready", connectionEpoch: 1 } as never)!;
+		const reconnect = streamState(1, "重连后的画面");
+		const next = reduceSnapshots({ ...ready, ready: true } as ChatState, {
+			type: "snapshot",
+			state: reconnect,
+		})!;
+		expect(next.state).toBe(reconnect);
+	});
+
+	it("切到别的对话时不受上一个对话的水位约束", () => {
+		const state = stateOf({
+			state: { ...streamState(10, "a 对话") },
+			activeConversationId: "a",
+			snapshotRevFloor: { epoch: 0, rev: 10, conversationId: "a" },
+		});
+		const other = { ...ui("b"), rev: 2 };
+		const next = reduceSnapshots(state, { type: "snapshot", state: other })!;
+		expect(next.state?.conversationId).toBe("b");
+	});
+});

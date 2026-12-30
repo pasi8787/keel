@@ -1485,6 +1485,14 @@ span.msg-editor-hint svg {
 	color: var(--text);
 }
 
+/* 流式思考：正文装在定高滚动区里，边写边长也不会把下面的工具卡/回复顶着走 */
+.thinking-body.thinking-body-live {
+	max-height: min(38vh, 320px);
+	overflow-y: auto;
+	overscroll-behavior: contain;
+	scrollbar-gutter: stable;
+}
+
 .thinking.live .thinking-icon,
 .thinking-live .thinking-icon {
 	color: var(--accent);
@@ -1494,8 +1502,42 @@ span.msg-editor-hint svg {
 .thinking-preview-live {
 	display: flex;
 	align-items: center;
+	flex: 1 1 auto;
 	width: 100%;
 	min-width: 0;
+}
+
+/* 折叠的思考 head：左边小标签 + 右边一行滚动/摘要预览（内容都在 head 上，不用展开） */
+.chead-title.thinking-label {
+	display: flex;
+	align-items: center;
+	gap: 6px;
+	min-width: 0;
+}
+
+.thinking-head-label {
+	flex: none;
+	display: inline-flex;
+	align-items: center;
+	color: var(--text-dim);
+}
+
+.thinking-head-label .dots::after {
+	content: "";
+	display: inline-block;
+	width: 1.2em;
+	text-align: left;
+	animation: thinking-dots 1.2s steps(4, end) infinite;
+}
+
+.thinking-summary-text {
+	flex: 1 1 auto;
+	min-width: 0;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+	color: var(--text-faint);
+	font-style: italic;
 }
 
 .thinking-preview-prefix {
@@ -1516,19 +1558,6 @@ span.msg-editor-hint svg {
 	flex-shrink: 0;
 	white-space: nowrap;
 	text-align: left;
-}
-
-.thinking-live-label {
-	display: inline-flex;
-	align-items: center;
-}
-
-.thinking-live-label .dots::after {
-	content: "";
-	display: inline-block;
-	width: 1.2em;
-	text-align: left;
-	animation: thinking-dots 1.2s steps(4, end) infinite;
 }
 
 @keyframes thinking-dots {
@@ -3337,6 +3366,18 @@ div.chead[role="button"]:focus-visible,
 	text-overflow: ellipsis;
 	color: var(--text-faint);
 	font-size: var(--fs-11);
+}
+
+.toolcall-live-tail {
+	flex: 1 1 auto;
+	min-width: 0;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+	font-family: var(--mono);
+	font-size: var(--fs-11);
+	color: var(--text-faint);
+	opacity: 0.85;
 }
 
 .toolcall-cmd {

@@ -511,6 +511,8 @@ export function createDispatchHandlers(runtime: DispatchRuntime): DispatchAssemb
 		...scm,
 		...pluginHandlers,
 		...turnEdits,
+		reaskFromTool: (toolCallId: string, text: string, attachments?: PromptAttachment[], conversationId?: string) =>
+			turnEdits.reaskFromTool(toolCallId, text, attachments, conversationId),
 		...goals,
 		...nativeCli,
 		...botChat,

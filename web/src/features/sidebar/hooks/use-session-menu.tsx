@@ -92,7 +92,21 @@ export function useSessionMenu({
 						? { kind: "conversation", conversationId: takeId, owner: target.owner }
 						: undefined;
 			const armedTarget = scopeId ?? (isElsewhere ? takeId : undefined);
-			const nFinished = finishedSubagentCount(conversations, scopeId);
+			const sharedMatchesTarget = Boolean(
+				isElsewhere &&
+				takeId &&
+				sharedConversation &&
+				(sharedConversation.conversationId === takeId || sharedConversation.conversationId === target.id) &&
+				(!target.owner || sharedConversation.owner === target.owner),
+			);
+			const isHeldElsewhere = Boolean(
+				sharedMatchesTarget &&
+				sharedConversation &&
+				!sharedConversation.readOnly &&
+				(!sharedConversation.controller || !clientId || sharedConversation.controller === clientId),
+			);
+			const scopeTargetId = scopeId ?? (isHeldElsewhere ? takeId : undefined);
+			const nFinished = finishedSubagentCount(conversations, scopeTargetId);
 			const label =
 				nFinished === 0
 					? t("noFinishedSubagents")
@@ -123,7 +137,12 @@ export function useSessionMenu({
 						? entry
 						: { ...entry, hidden: true };
 				}
-				if (target.kind !== "running" && entry.id === "host:conv-dismiss-subagents") return { ...entry, hidden: true };
+				if (entry.id === "host:conv-dismiss-subagents" && target.kind !== "running") {
+					if (!isHeldElsewhere) {
+						return { ...entry, hint: t("dismissSubagentsNeedControl"), when: [...(entry.when ?? []), "disabled"] };
+					}
+					return { ...entry, label, hint: undefined };
+				}
 				if (entry.id === "host:conv-dismiss-subagents")
 					return { ...entry, label, ...(nFinished === 0 ? { when: [...(entry.when ?? []), "disabled"] } : {}) };
 				if (entry.id === "host:conv-force-dismiss")
@@ -246,8 +265,9 @@ export function useSessionMenu({
 				return;
 			}
 			if (entry.id === "host:conv-dismiss-subagents") {
-				if (scopeId) panelSend({ type: "dismiss_finished_subagents", parentId: scopeId });
-				else panelSend({ type: "dismiss_finished_subagents" });
+				const targetParentId = target.kind === "running" ? scopeId : target.kind === "elsewhere" ? takeId : undefined;
+				if (!targetParentId) return;
+				panelSend({ type: "dismiss_finished_subagents", parentId: targetParentId });
 				return;
 			}
 			if (entry.id === "host:conv-force-dismiss") {

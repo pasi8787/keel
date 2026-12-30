@@ -265,7 +265,11 @@ export async function switchUniversalConversation(
 	return Boolean(conv);
 }
 
-export async function switchUniversalSession(host: WorkspaceOpsHost, path: string, sessionId?: string): Promise<void> {
+export async function switchUniversalSession(
+	host: WorkspaceOpsHost,
+	path: string,
+	sessionId?: string,
+): Promise<boolean> {
 	const targetId = sessionId || path;
 	let ok = true;
 	if (targetId) {
@@ -282,4 +286,5 @@ export async function switchUniversalSession(host: WorkspaceOpsHost, path: strin
 		text: ok ? "会话加载完成" : "未能找到目标会话",
 		textEn: ok ? "Session loaded" : "Target conversation not found",
 	});
+	return ok;
 }

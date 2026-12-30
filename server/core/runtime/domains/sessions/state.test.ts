@@ -96,3 +96,34 @@ describe("createConversationStateHandlers.dismissFinishedSubagents", () => {
 		expect(sent[0]).toMatchObject({ type: "notice", level: "warning" });
 	});
 });
+
+describe("持久化与嵌套已结束子代理清理（#1277）", () => {
+	it("持久化直属 1 个：点击一次从 1 -> 0，重复点击不再处理同一批", async () => {
+		const parent = conv("c-1", { kind: "user", title: "父" });
+		const child = conv("c-2", { kind: "child", ephemeral: false, parentId: "c-1", title: "持久化子" });
+		const { registry, handlers, closed } = setup([parent, child]);
+		await handlers.dismissFinishedSubagents("c-1");
+		expect(registry.has("c-2")).toBe(false);
+		expect(registry.has("c-1")).toBe(true);
+		expect(closed).toEqual(["c-2"]);
+		await handlers.dismissFinishedSubagents("c-1");
+		expect(closed).toEqual(["c-2"]);
+	});
+
+	it("临时 + 持久化各 1 个：一次全部关闭", async () => {
+		const parent = conv("c-1", { kind: "user" });
+		const t1 = conv("t1", { kind: "subagent", parentId: "c-1" });
+		const p1 = conv("p1", { kind: "child", parentId: "c-1" });
+		const { registry, handlers } = setup([parent, t1, p1]);
+		await handlers.dismissFinishedSubagents("c-1");
+		expect(registry.list().map((c) => c.id)).toEqual(["c-1"]);
+	});
+
+	it("无 parentId 不做全局清理（防跨席位漏 scope 误伤）", async () => {
+		const parent = conv("c-1", { kind: "user" });
+		const child = conv("c-2", { kind: "subagent", parentId: "c-1" });
+		const { registry, handlers } = setup([parent, child]);
+		await handlers.dismissFinishedSubagents();
+		expect(registry.has("c-2")).toBe(true);
+	});
+});

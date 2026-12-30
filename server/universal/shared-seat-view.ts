@@ -211,7 +211,17 @@ export class SharedSeatViews {
 					return true;
 				}
 				void owner
-					.prompt(text, msg.attachments, msg.queue === true, conv, "", msg.clientId, viewerId)
+					.prompt(
+						text,
+						msg.attachments,
+						msg.queue === true,
+						conv,
+						"",
+						msg.clientId,
+						viewerId,
+						false,
+						msg.interrupt === true,
+					)
 					.catch((error) => {
 						notice("error", `发送失败：${errorText(error)}`, `Failed to send: ${errorText(error)}`);
 					});
@@ -235,6 +245,16 @@ export class SharedSeatViews {
 				if (entry.readOnly) return rejectReadOnly();
 				void owner.editMessage(msg.messageId, msg.text, msg.attachments, conv.id).catch((error) => {
 					notice("error", `编辑消息失败：${errorText(error)}`, `Failed to edit message: ${errorText(error)}`);
+				});
+				return true;
+			case "reask_from_tool":
+				if (entry.readOnly) return rejectReadOnly();
+				if (!owner.reaskFromTool) {
+					notice("error", "当前引擎不支持从问卷重新提问", "Re-ask from questionnaire is not supported");
+					return true;
+				}
+				void owner.reaskFromTool(msg.toolCallId, msg.text, msg.attachments, conv.id).catch((error) => {
+					notice("error", `重新提问失败：${errorText(error)}`, `Failed to re-ask: ${errorText(error)}`);
 				});
 				return true;
 			case "delete_message":

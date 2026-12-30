@@ -195,3 +195,53 @@ describe("MultiEngineBroker · session_rows requestId 透传（显示更多回�
 		expect(frame.requestId).toBe("req-page-2");
 	});
 });
+
+describe("open_session_command 维护 cliOverlayActive（#1276）", () => {
+	it("agy 席位打开原生 CLI overlay 后再用 open_session_command 切回普通 agy 会话，cliOverlayActive 复位且不再丢弃 agy 快照", async () => {
+		const { broker, sent, sinks } = setup();
+		await broker.ensureAttached("pi");
+		await broker.switchActiveEngine("claude" as EngineId);
+		sinks.get("pi")!({
+			type: "session_rows",
+			project: "/repo/app",
+			rows: [
+				row("pi", "cli-conv-1", {
+					address: "/agent/sessions/proj/cli.jsonl",
+					badges: { nativeCliLive: {} as never, nativeCli: {} as never },
+				}),
+			],
+		});
+		// 从普通 agy 会话进原生 CLI（session_rows 在 overlay 下照常转发）
+		await broker.routeMessage({ type: "switch_conversation", id: "cli-conv-1" });
+		expect(broker.isCliOverlayActive()).toBe(true);
+
+		// 再用 open_session_command 切回普通 claude(agy) 会话
+		const res = await broker.routeMessage({
+			type: "open_session_command",
+			key: { engine: "claude" as EngineId, id: "uconv-normal" },
+			requestId: "req-back",
+		});
+		expect(res.handled).toBe(false);
+		expect(broker.isCliOverlayActive()).toBe(false);
+
+		sent.length = 0;
+		sinks.get("claude")!({
+			type: "snapshot",
+			state: { conversationId: "uconv-normal", sessionId: "s1", cwd: "/repo/app", messages: [] } as never,
+		} as ServerMessage);
+		expect(sent.some((m) => m.type === "snapshot")).toBe(true);
+	});
+
+	it("普通会话在 overlay 开启时经 open_session_command 切回，补发全量快照请求", async () => {
+		const { broker } = setup();
+		await broker.ensureAttached("pi");
+		await broker.routeMessage({ type: "new_cli_chat", config: { preset: "claude" } as never });
+		expect(broker.isCliOverlayActive()).toBe(true);
+		await broker.routeMessage({
+			type: "open_session_command",
+			key: { engine: "pi", id: "normal-pi" },
+			requestId: "req-pi-back",
+		});
+		expect(broker.isCliOverlayActive()).toBe(false);
+	});
+});

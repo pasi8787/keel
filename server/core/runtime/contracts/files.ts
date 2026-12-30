@@ -2,7 +2,7 @@ export interface FilesPort {
 	listFiles(relPath?: string): Promise<void>;
 	searchFiles(query: string, reqId: number, scope?: string): Promise<void>;
 	readFile(relPath: string): Promise<void>;
-	writeFile(relPath: string, text: string): Promise<void>;
+	writeFile(relPath: string, text: string, baseCwd?: string): Promise<void>;
 	uploadFile(relDir: string, name: string, data: string, uploadId?: string): Promise<void>;
 
 	makeDir(input: string): Promise<string | null>;

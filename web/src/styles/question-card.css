@@ -44,6 +44,43 @@
 	color: var(--text);
 	font-weight: normal;
 }
+.qcard-actions {
+	display: flex;
+	justify-content: flex-end;
+	align-items: center;
+	gap: 8px;
+}
+.qcard-reask-btn {
+	display: inline-flex;
+	align-items: center;
+	gap: 4px;
+}
+.qcard-reask-editor {
+	display: flex;
+	flex-direction: column;
+	gap: 6px;
+}
+.qcard-reask-input {
+	width: 100%;
+	box-sizing: border-box;
+	resize: vertical;
+	background: var(--bg);
+	color: var(--text);
+	border: 1px solid var(--border-soft);
+	border-radius: 6px;
+	padding: 6px 8px;
+	font: inherit;
+	line-height: 1.5;
+}
+.qcard-reask-input:focus {
+	outline: none;
+	border-color: var(--accent);
+}
+.qcard-reask-actions {
+	display: flex;
+	justify-content: flex-end;
+	gap: 6px;
+}
 .qcard-items {
 	display: flex;
 	flex-direction: column;

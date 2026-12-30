@@ -37,7 +37,7 @@ export function handleFileMessage(msg: ClientMessage, cs: DispatchSession): bool
 			void cs.readFile(msg.path);
 			return true;
 		case "write_file":
-			void cs.writeFile(msg.path, msg.text);
+			void cs.writeFile(msg.path, msg.text, msg.baseCwd);
 			return true;
 		case "upload_file":
 			void cs.uploadFile(msg.dirPath, msg.name, msg.data, msg.uploadId);
@@ -732,6 +732,20 @@ export function handleSessionLifecycleMessage(
 			return true;
 		case "edit_message":
 			void cs.editMessage(msg.messageId, msg.text, msg.attachments);
+			return true;
+		case "reask_from_tool":
+			if (cs.reaskFromTool) {
+				void runWorkspaceCommand(cs, () =>
+					cs.reaskFromTool!(msg.toolCallId, msg.text, msg.attachments, msg.conversationId),
+				);
+			} else {
+				send?.({
+					type: "notice",
+					level: "error",
+					text: "当前引擎不支持从问卷重新提问",
+					textEn: "This engine does not support re-asking from a questionnaire",
+				});
+			}
 			return true;
 		case "fork_session":
 			void runWorkspaceCommand(cs, () => cs.forkSession?.(msg.messageId, msg.position, msg.conversationId));

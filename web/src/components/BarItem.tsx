@@ -34,6 +34,7 @@ import { resolvePluginBarButton } from "../features/bar/bar-plugin-button";
 import { BarLanguageMenu, BarThemeMenu, BarUpdateChip } from "../features/bar/BarMenus";
 import { NotificationPopover } from "./NotificationPopover";
 import {
+	BarAnalysisItem,
 	BarCacheItem,
 	BarConnItem,
 	BarCostItem,
@@ -127,7 +128,7 @@ export function BarItem({
 	}
 
 	if (id === "host:brand") {
-		return <BrandDeviceMenu label={named("pi-web-ui")} barItem onContextMenu={handleContextMenu} />;
+		return <BrandDeviceMenu label={named("keel")} barItem onContextMenu={handleContextMenu} />;
 	}
 	if (id === "host:conn") {
 		return <BarConnItem id={id} chat={chat} custom={custom} withName={withName} onContextMenu={handleContextMenu} />;
@@ -168,6 +169,9 @@ export function BarItem({
 				onContextMenu={handleContextMenu}
 			/>
 		);
+	}
+	if (id === "host:analysis") {
+		return <BarAnalysisItem id={id} chat={chat} custom={custom} onContextMenu={handleContextMenu} />;
 	}
 	if (id === "host:msg-count") {
 		return (

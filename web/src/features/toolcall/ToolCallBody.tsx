@@ -1,6 +1,6 @@
 import { useEffect, useRef } from "react";
 import { FiClock } from "react-icons/fi";
-import type { UiToolCallBlock } from "../../types";
+import type { PromptAttachment, UiToolCallBlock } from "../../types";
 import { formatDuration as formatDurationShared, formatTimeFull } from "../../tool-time";
 import { useT } from "../../i18n";
 import { slotIcon } from "../../components/Message";
@@ -31,6 +31,7 @@ export function ToolCallBody({
 	codemodeArgs,
 	isQuestionnaire,
 	questionnaireArgs,
+	questionnaireReask,
 	isFileChange,
 	bashCommand,
 	hasBgCluster,
@@ -50,6 +51,12 @@ export function ToolCallBody({
 	codemodeArgs: ReturnType<typeof parseCodemodeArgs> | null;
 	isQuestionnaire: boolean;
 	questionnaireArgs: ReturnType<typeof parseQuestionnaireArgs> | null;
+	questionnaireReask?: {
+		toolCallId: string;
+		conversationId?: string;
+		userText?: string;
+		attachments?: PromptAttachment[];
+	};
 	isFileChange: boolean;
 	bashCommand?: string;
 	hasBgCluster: boolean;
@@ -88,6 +95,11 @@ export function ToolCallBody({
 					output={output}
 					isError={isError}
 					waiting={running || waitingModel}
+					toolCallId={questionnaireReask?.toolCallId}
+					conversationId={questionnaireReask?.conversationId}
+					reaskUserText={questionnaireReask?.userText}
+					reaskAttachments={questionnaireReask?.attachments}
+					canReask={Boolean(questionnaireReask?.toolCallId)}
 				/>
 			) : isFileChange ? (
 				<FileChangeCard

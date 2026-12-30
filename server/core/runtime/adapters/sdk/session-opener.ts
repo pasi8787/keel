@@ -21,6 +21,7 @@ import { createPromptRenderExtension } from "./prompt-render.js";
 import { createSanitizeUnavailableToolsExtension } from "./sanitize-unavailable-tools.js";
 import { createToolSchemaDialectExtension } from "./tool-schema-dialect.js";
 import { PI_HOST_OWNED_BUILTIN_EXTENSIONS, piSessionBuiltinExtensions } from "./pi-builtin-extensions.js";
+import { guardLoadExtensionsResult } from "./subagent-schedule-guard.js";
 
 export interface OpenSessionOptions {
 	cwd: string;
@@ -39,6 +40,8 @@ export interface OpenSessionOptions {
 	customTools?: readonly unknown[];
 
 	uiContext?: unknown;
+
+	disableScheduleRuntime?: boolean;
 
 	promptRender?: PromptRenderBinding;
 }
@@ -166,6 +169,7 @@ export async function openTurnSession(opts: OpenSessionOptions): Promise<OpenedS
 			resourceLoaderOptions: {
 				extensionFactories,
 
+				...(opts.disableScheduleRuntime ? { extensionsOverride: (base) => guardLoadExtensionsResult(base) } : {}),
 				disabledBuiltinExtensions: [...PI_HOST_OWNED_BUILTIN_EXTENSIONS],
 			},
 		});

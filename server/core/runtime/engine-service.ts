@@ -66,6 +66,7 @@ export interface DispatchSession {
 		text: string;
 		attachments?: PromptAttachment[];
 		queue?: boolean;
+		interrupt?: boolean;
 		clientId?: string;
 		controllerId?: string;
 	}): Promise<void | TurnSubmitVerdict>;
@@ -120,6 +121,12 @@ export interface DispatchSession {
 	deleteMessage?(messageId: string, conversationId?: string): Promise<void>;
 	editMessage(
 		messageId: string,
+		text: string,
+		attachments?: PromptAttachment[],
+		conversationId?: string,
+	): Promise<void>;
+	reaskFromTool?(
+		toolCallId: string,
 		text: string,
 		attachments?: PromptAttachment[],
 		conversationId?: string,
@@ -184,8 +191,8 @@ export interface DispatchSession {
 		conversationId?: string,
 	): void;
 	planCleanHandoff?(steps: import("../../../shared/protocol.js").PlanStep[], promptText: string): Promise<void>;
-	switchSession(path: string, sessionId?: string, independent?: boolean, cwd?: string): Promise<void>;
-	switchConversation(id: string): Promise<void>;
+	switchSession(path: string, sessionId?: string, independent?: boolean, cwd?: string): Promise<void | boolean>;
+	switchConversation(id: string): Promise<void | boolean>;
 	listFiles(path?: string): Promise<void>;
 	searchFiles(query: string, reqId: number, scope?: string): Promise<void>;
 	searchSessions(query: string, reqId: number): Promise<void>;
@@ -196,7 +203,7 @@ export interface DispatchSession {
 	): Promise<void>;
 	scmGenCommitMessage?(reqId: number): Promise<void>;
 	readFile(path: string): Promise<void>;
-	writeFile(path: string, text: string): Promise<void>;
+	writeFile(path: string, text: string, baseCwd?: string): Promise<void>;
 	uploadFile(dirPath: string, name: string, data: string, uploadId?: string): Promise<void>;
 	createEntry(dir: string, name: string, kind: "file" | "dir"): Promise<void>;
 	renameEntry(path: string, newName: string): Promise<void>;

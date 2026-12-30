@@ -65,7 +65,7 @@ export function emitPiShadowSessionRows(input: PiShadowSessionRowsInput): void {
 		const fact = factBySessionId.get(normId(entry.id));
 
 		const entryParentId = entryParent(entry);
-		const parent = entryParentId ? keyOf(entryParentId) : factParentOf(fact);
+		const parent = factParentOf(fact) ?? (entryParentId ? keyOf(entryParentId) : undefined);
 		const factBadges = factBadgesOf(fact);
 		const badges = {
 			...(entry.channel ? { channel: entry.channel } : {}),

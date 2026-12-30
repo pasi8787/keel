@@ -67,6 +67,7 @@ pi 编码智能体（`@earendil-works/pi-coding-agent` SDK）的 Web 聊天界�
 | 画布协同 / 语音 / 自动触发 | `server/canvas/canvas-triggers.ts`★ |
 | 导入其他引擎对话 | `server/conversation-import/`★ |
 | 预设导入导出 / 社区分享 | `server/preset-share.ts` |
+| **对话分析**（分步时间线 / 工具耗时 / 指标曲线） | `web/src/conversation-analysis.ts`★（`turn-latency.ts` 首字延迟实测 · `components/AnalysisPanel.tsx` 面板） |
 | 本地化 / 模块字典 / 语言包同步 | `web/src/i18n/catalog.ts`★ |
 | UI 布局 / 主题 / 样式红线 | `web/src/ui-scale.ts`★ |
 | 文件落位 / 临时产物（根白名单、脚本落点） | `.gitignore` |

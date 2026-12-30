@@ -96,6 +96,10 @@ interface MessageProps {
 	uiToolCardFooter?: UiSlotEntry[];
 	onUiAction?: (item: UiSlotEntry, value?: string) => void;
 	readOnly?: boolean;
+	questionnaireReaskFor?: (
+		assistantId: string,
+		blockIndex: number,
+	) => { userText: string; attachments?: PromptAttachment[] } | undefined;
 }
 
 export const Message = memo(function Message({
@@ -130,6 +134,7 @@ export const Message = memo(function Message({
 	uiToolCardFooter,
 	onUiAction,
 	readOnly = false,
+	questionnaireReaskFor,
 	blockRange,
 }: MessageProps) {
 	const t = useT();
@@ -678,6 +683,14 @@ export const Message = memo(function Message({
 											parentDurationMs={message.durationMs}
 											parentId={message.id}
 											blockIndex={rangeStart + i}
+											questionnaireReask={
+												questionnaireReaskFor && block.type === "toolCall"
+													? {
+															toolCallId: (block as { id?: string }).id ?? "",
+															...questionnaireReaskFor(message.id, rangeStart + i),
+														}
+													: undefined
+											}
 										/>
 									),
 								)}
@@ -711,6 +724,14 @@ export const Message = memo(function Message({
 										parentDurationMs={message.durationMs}
 										parentId={message.id}
 										blockIndex={rangeStart + i}
+										questionnaireReask={
+											questionnaireReaskFor && block.type === "toolCall"
+												? {
+														toolCallId: (block as { id?: string }).id ?? "",
+														...questionnaireReaskFor(message.id, rangeStart + i),
+													}
+												: undefined
+										}
 									/>
 								))}
 							</PluginWidgetBlock>
@@ -742,6 +763,14 @@ export const Message = memo(function Message({
 										parentDurationMs={message.durationMs}
 										parentId={message.id}
 										blockIndex={rangeStart + i}
+										questionnaireReask={
+											questionnaireReaskFor && block.type === "toolCall"
+												? {
+														toolCallId: (block as { id?: string }).id ?? "",
+														...questionnaireReaskFor(message.id, rangeStart + i),
+													}
+												: undefined
+										}
 									/>
 									{rangeStart + i === anchorIndex && showMessageActions && renderMessageActions()}
 								</Fragment>

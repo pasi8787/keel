@@ -11,6 +11,7 @@ export interface CoreFilesSinks {
 	getActiveCwd(): string;
 	getLang?: () => ServerLang;
 	getUploadMaxBytes?: () => number;
+	onReadOnlyReject?: (operation: string) => boolean;
 }
 
 export function createCoreFiles(options: CoreFilesSinks): FilesPort {
@@ -19,6 +20,7 @@ export function createCoreFiles(options: CoreFilesSinks): FilesPort {
 		isDisposed: () => options.isDisposed(),
 		getCwd: () => options.getCwd(),
 		getActiveCwd: () => options.getActiveCwd(),
+		onReadOnlyReject: options.onReadOnlyReject,
 		getLang: options.getLang,
 		getUploadMaxBytes: options.getUploadMaxBytes,
 	});

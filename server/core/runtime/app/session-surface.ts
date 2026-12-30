@@ -337,6 +337,19 @@ export function createSessionSurface(options: SessionSurfaceOptions): SessionSur
 		return workspace;
 	};
 
+	const followActiveProjectNow = (): void => {
+		const conv = registry.activeConv();
+		const next = conv?.meta.cwd;
+		if (!next || next === options.cwd()) return;
+		const store = options.store?.();
+		const roots = store ? store.getWorkspaceRoots(options.clientId, next) : options.roots();
+		options.setWorkspace(next, roots);
+		void Promise.resolve(options.workspaceHost?.()?.onChanged?.(next, roots)).catch(() => undefined);
+		void options.frames.pushProjects?.();
+		void options.frames.refreshSessionsFor?.(next);
+		void options.refreshFiles?.();
+	};
+
 	return {
 		workspace: () => switcher(),
 
@@ -344,13 +357,7 @@ export function createSessionSurface(options: SessionSurfaceOptions): SessionSur
 			(entity ??= createSessionEntityHandlers({
 				registry,
 				rebind,
-				followActiveProject: () => {
-					const conv = registry.activeConv();
-					const targetCwd = conv?.meta.cwd;
-					if (targetCwd && targetCwd !== options.cwd() && workspace) {
-						void workspace.setCwd(targetCwd);
-					}
-				},
+				followActiveProject: followActiveProjectNow,
 				markPrompted,
 				displace: (conversation) =>
 					void displacePrevious(
@@ -440,19 +447,7 @@ export function createSessionSurface(options: SessionSurfaceOptions): SessionSur
 			isPinned: (id) => stateOf(id).pinned,
 		}),
 
-		followActiveProject: (): void => {
-			const conv = registry.activeConv();
-			const next = conv?.meta.cwd;
-			if (!next || next === options.cwd()) return;
-			const store = options.store?.();
-			const roots = store ? store.getWorkspaceRoots(options.clientId, next) : options.roots();
-			options.setWorkspace(next, roots);
-
-			void Promise.resolve(options.workspaceHost?.()?.onChanged?.(next, roots)).catch(() => undefined);
-			void options.frames.pushProjects?.();
-			void options.frames.refreshSessionsFor?.(next);
-			void options.refreshFiles?.();
-		},
+		followActiveProject: followActiveProjectNow,
 
 		sandbox: () =>
 			(sandbox ??= createSandboxHandlers({

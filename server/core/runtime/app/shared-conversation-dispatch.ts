@@ -1,6 +1,7 @@
 import type { ClientMessage } from "../../../../shared/protocol.js";
 import type { ClientRuntime } from "./client-runtime.js";
 import type { SharedViewerRegistry } from "./shared-conversation.js";
+import { resolveConversationByRowId } from "../domains/sessions/lookup.js";
 
 export interface SharedDispatchDeps {
 	sharedViewers: SharedViewerRegistry;
@@ -90,6 +91,35 @@ export function dispatchSharedConversationMessage(
 			});
 			return true;
 		}
+		case "dismiss_finished_subagents": {
+			if (viewer.readOnly) return rejectReadOnly();
+			// 前端菜单传的是行 key.id（sessionId/UUID）或 conv.id；必须与当前共享会话解析到同一 conv，绝不全局回退。
+			const requested = typeof msg.parentId === "string" ? msg.parentId.trim() : "";
+			const resolved = resolveConversationByRowId(
+				owner.registry,
+				requested,
+				(id) => owner.options.sessions?.get(id)?.sessionId,
+			);
+			const matchesSharedConv = Boolean(requested && resolved && resolved.id === conv.id);
+			if (!matchesSharedConv) {
+				notice(
+					deps,
+					viewerId,
+					"warning",
+					"清理范围与当前共享会话不匹配，已拒绝操作",
+					"Dismiss scope does not match the shared conversation; refused.",
+				);
+				return true;
+			}
+			const dismiss = owner.handlers().dismissFinishedSubagents;
+			if (!dismiss) {
+				notice(deps, viewerId, "error", "当前引擎不支持清理子代理", "This engine cannot dismiss subagents");
+				return true;
+			}
+			// 清理已结束子代理不中断正在运行的父轮（handoff 已处理输入权移交）；只把当前共享会话内部 id 交给持有方执行。
+			void dismiss.call(owner.handlers(), conv.id);
+			return true;
+		}
 		case "abort": {
 			if (viewer.readOnly) return rejectReadOnly();
 			const opened = owner.options.sessions?.get(conv.id);
@@ -110,6 +140,11 @@ export function dispatchSharedConversationMessage(
 		case "edit_message": {
 			if (viewer.readOnly) return rejectReadOnly();
 			void owner.handlers().editMessage?.(msg.messageId, msg.text, msg.attachments, conv.id);
+			return true;
+		}
+		case "reask_from_tool": {
+			if (viewer.readOnly) return rejectReadOnly();
+			void owner.handlers().reaskFromTool?.(msg.toolCallId, msg.text, msg.attachments, conv.id);
 			return true;
 		}
 		case "delete_message": {

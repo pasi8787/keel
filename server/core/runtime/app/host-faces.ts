@@ -66,6 +66,7 @@ export interface CoreFilesSinks {
 	emit(msg: ServerMessage): void;
 	isDisposed(): boolean;
 	getCwd(): string;
+	onReadOnlyReject?: (operation: string) => boolean;
 	getActiveCwd(): string;
 	getLang?: () => ServerLang;
 	getUploadMaxBytes?: () => number;
@@ -350,11 +351,28 @@ export function createHostFaces(deps: HostFaceDeps): HostFaces {
 
 		...(deps.pluginCommands ? { pluginCommands: () => deps.pluginCommands?.() ?? [] } : {}),
 	});
+	const fileScope = () => runtime.options.sharedFileScope?.();
 	const files = deps.files?.({
 		emit: (msg) => transport.send(msg),
 		isDisposed: () => deps.isDisposed(),
-		getCwd: () => runtime.registry.activeConv()?.meta.cwd ?? cwd,
-		getActiveCwd: () => runtime.registry.activeConv()?.meta.cwd ?? cwd,
+		getCwd: () => {
+			const scope = fileScope();
+			return scope?.cwd || runtime.registry.activeConv()?.meta.cwd || cwd;
+		},
+		getActiveCwd: () => {
+			const scope = fileScope();
+			return scope?.cwd || runtime.registry.activeConv()?.meta.cwd || cwd;
+		},
+		onReadOnlyReject: (operation) => {
+			if (!fileScope()?.readOnly) return false;
+			transport.send({
+				type: "notice",
+				level: "warning",
+				text: "当前为只读共享视图，已拒绝修改其中的文件",
+				textEn: "This shared view is read-only; file changes are not allowed.",
+			});
+			return true;
+		},
 		getLang: () => langOf(),
 	});
 

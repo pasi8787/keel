@@ -11,14 +11,22 @@ function makeHarness(options: { readOnly?: boolean; phase?: "idle" | "running" }
 	const setThinking = vi.fn();
 	const conv: any = {
 		id: "c-1",
-		meta: { id: "c-1", clientId: "plugin:qq:acct", title: "QQ 群", cwd: "/w", sessionFile: "/tmp/s.jsonl" },
+		meta: {
+			id: "c-1",
+			clientId: "plugin:qq:acct",
+			title: "QQ 群",
+			cwd: "/w",
+			sessionFile: "/tmp/11111111-2222-3333-4444-555555555555.jsonl",
+		},
 		phase: options.phase ?? "idle",
 		controller: null as { holder: string } | null,
 		claimControl(holder: string) {
 			this.controller = { holder };
 		},
 	};
+	const dismissFinishedSubagents = vi.fn(async () => {});
 	const handlers = {
+		dismissFinishedSubagents,
 		submitPromptToConversation,
 		setModel,
 		setThinking,
@@ -29,6 +37,7 @@ function makeHarness(options: { readOnly?: boolean; phase?: "idle" | "running" }
 		registry: {
 			get: (id: string) => (id === conv.id ? conv : undefined),
 			list: () => [conv],
+			bySessionFile: (file: string) => (file === conv.meta.sessionFile ? conv : undefined),
 		},
 		snapshotStateFor: (id: string) =>
 			id !== conv.id
@@ -46,7 +55,8 @@ function makeHarness(options: { readOnly?: boolean; phase?: "idle" | "running" }
 		handlers: () => handlers,
 		options: {
 			sessions: {
-				get: (id: string) => (id === conv.id ? { session: { abort } } : undefined),
+				get: (id: string) =>
+					id === conv.id ? { sessionId: "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee", session: { abort } } : undefined,
 			},
 		},
 		publisher: { request: vi.fn(), flush: vi.fn() },
@@ -72,6 +82,7 @@ function makeHarness(options: { readOnly?: boolean; phase?: "idle" | "running" }
 	return {
 		conv,
 		ownerRuntime,
+		dismissFinishedSubagents,
 		runtimes,
 		registry,
 		viewerFrames,
@@ -245,5 +256,54 @@ describe("Conversation 输入控制权租约", () => {
 		expect(conv.controller?.holder).toBe("plugin:qq:acct");
 		conv.endTurn(200);
 		expect(conv.controller).toBeNull();
+	});
+});
+
+describe("dispatchSharedConversationMessage：dismiss_finished_subagents 范围与权限", () => {
+	it("可写共享查看者传 sessionId / 文件 UUID 都解析到当前共享 conv 并交给持有方清理（不要求 controller.holder）", () => {
+		const h = makeHarness();
+		h.openViewer("browser-1", h.viewerFrames, false);
+		expect(h.conv.controller).toBe(null);
+		for (const parentId of ["c-1", "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee", "11111111-2222-3333-4444-555555555555"]) {
+			dispatchSharedConversationMessage({ sharedViewers: h.registry, runtimes: h.runtimes }, "browser-1", {
+				type: "dismiss_finished_subagents",
+				parentId,
+			});
+		}
+		expect(h.dismissFinishedSubagents).toHaveBeenCalledTimes(3);
+		expect(h.dismissFinishedSubagents).toHaveBeenLastCalledWith("c-1");
+	});
+
+	it("parentId 不匹配当前共享会话时拒绝且不执行清理（绝不全局回退）", () => {
+		const h = makeHarness();
+		h.openViewer("browser-1", h.viewerFrames, false);
+		h.viewerFrames.length = 0;
+		for (const parentId of ["other-conv", "99999999-2222-3333-4444-555555555555", ""]) {
+			dispatchSharedConversationMessage({ sharedViewers: h.registry, runtimes: h.runtimes }, "browser-1", {
+				type: "dismiss_finished_subagents",
+				parentId,
+			});
+		}
+		dispatchSharedConversationMessage({ sharedViewers: h.registry, runtimes: h.runtimes }, "browser-1", {
+			type: "dismiss_finished_subagents",
+		});
+		expect(h.dismissFinishedSubagents).not.toHaveBeenCalled();
+		expect(h.viewerFrames.filter((f) => f.type === "notice" && f.level === "warning")).toHaveLength(4);
+	});
+
+	it("只读共享查看者传正确 parentId 也被拒绝", () => {
+		const h = makeHarness({ readOnly: true });
+		h.openViewer("browser-1", h.viewerFrames, true);
+		h.viewerFrames.length = 0;
+		dispatchSharedConversationMessage({ sharedViewers: h.registry, runtimes: h.runtimes }, "browser-1", {
+			type: "dismiss_finished_subagents",
+			parentId: "c-1",
+		});
+		expect(h.dismissFinishedSubagents).not.toHaveBeenCalled();
+		expect(h.viewerFrames.at(-1)).toMatchObject({
+			type: "notice",
+			level: "warning",
+			text: expect.stringContaining("只读"),
+		});
 	});
 });

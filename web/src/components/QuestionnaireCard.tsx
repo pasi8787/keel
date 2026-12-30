@@ -1,8 +1,31 @@
-import { memo, useMemo } from "react";
-import type { QuestionAnswer, UiQuestion, UiQuestionOption } from "../types";
+import { memo, useEffect, useMemo, useState } from "react";
+import type { PromptAttachment, QuestionAnswer, UiQuestion, UiQuestionOption } from "../types";
 import { useT } from "../i18n";
 import { Markdown } from "./Markdown";
-import { FiCheck, FiCornerDownRight, FiMessageSquare, FiX } from "react-icons/fi";
+import { FiCheck, FiCornerDownRight, FiEdit3, FiMessageSquare, FiRefreshCw, FiX } from "react-icons/fi";
+import { appSend } from "../app-globals";
+import { appResourceUrl } from "../base-url";
+
+async function materializeReaskAttachments(attachments?: PromptAttachment[]): Promise<PromptAttachment[] | undefined> {
+	if (!attachments?.length) return undefined;
+	return Promise.all(
+		attachments.map(async (att) => {
+			const imageUrl = (att as { imageUrl?: string }).imageUrl;
+			if (!imageUrl || (att as { imageData?: string }).imageData) return att;
+			const response = await fetch(appResourceUrl(imageUrl));
+			if (!response.ok) throw new Error(`Image load failed: ${response.status}`);
+			const blob = await response.blob();
+			const dataUrl = await new Promise<string>((resolve, reject) => {
+				const reader = new FileReader();
+				reader.onload = () => resolve(String(reader.result));
+				reader.onerror = () => reject(reader.error);
+				reader.readAsDataURL(blob);
+			});
+			const { imageUrl: _drop, ...rest } = att as PromptAttachment & { imageUrl?: string };
+			return { ...rest, imageData: dataUrl.slice(dataUrl.indexOf(",") + 1), mimeType: blob.type || rest.mimeType };
+		}),
+	);
+}
 
 export interface QuestionnaireCardProps {
 	questions: UiQuestion[];
@@ -10,6 +33,11 @@ export interface QuestionnaireCardProps {
 	output?: string;
 	isError?: boolean;
 	waiting?: boolean;
+	toolCallId?: string;
+	conversationId?: string;
+	reaskUserText?: string;
+	reaskAttachments?: PromptAttachment[];
+	canReask?: boolean;
 }
 
 function extractAnswers(details: unknown, output?: string): Map<string, QuestionAnswer> {
@@ -71,10 +99,50 @@ export const QuestionnaireCard = memo(function QuestionnaireCard({
 	output,
 	isError = false,
 	waiting = false,
+	toolCallId,
+	conversationId,
+	reaskUserText,
+	reaskAttachments,
+	canReask = false,
 }: QuestionnaireCardProps) {
 	const t = useT();
 	const answersMap = useMemo(() => extractAnswers(details, output), [details, output]);
 	const rejectReason = useMemo(() => (isError ? extractRejectReason(output) : undefined), [isError, output]);
+	const [reaskOpen, setReaskOpen] = useState(false);
+	const [reaskDraft, setReaskDraft] = useState("");
+	const [reaskSending, setReaskSending] = useState(false);
+
+	useEffect(() => {
+		setReaskOpen(false);
+		setReaskSending(false);
+	}, [details, output, toolCallId]);
+
+	useEffect(() => {
+		if (!reaskSending) return;
+		const timer = window.setTimeout(() => setReaskSending(false), 5000);
+		return () => window.clearTimeout(timer);
+	}, [reaskSending]);
+
+	const canReaskNow = Boolean(canReask && !waiting && !reaskSending && toolCallId);
+	const effectiveDraft = reaskDraft || (reaskUserText ?? "");
+	const submitReask = async () => {
+		const text = effectiveDraft.trim();
+		if (!text || !toolCallId || reaskSending) return;
+		setReaskSending(true);
+		try {
+			const atts = await materializeReaskAttachments(reaskAttachments);
+			const ok = appSend({
+				type: "reask_from_tool",
+				toolCallId,
+				text,
+				...(conversationId ? { conversationId } : {}),
+				...(atts?.length ? { attachments: atts } : {}),
+			});
+			if (ok) setReaskOpen(false);
+		} finally {
+			setReaskSending(false);
+		}
+	};
 
 	return (
 		<div className="qcard-wrap">
@@ -171,6 +239,56 @@ export const QuestionnaireCard = memo(function QuestionnaireCard({
 					);
 				})}
 			</div>
+
+			{canReaskNow && (
+				<div className="qcard-actions" onClick={(e) => e.stopPropagation()}>
+					<button
+						type="button"
+						className="btn sm qcard-reask-btn"
+						title={t("questionCardReaskTip")}
+						onClick={() => {
+							setReaskDraft(reaskUserText ?? "");
+							setReaskOpen((open) => !open);
+						}}
+					>
+						<FiRefreshCw /> {t("reaskDirectly")}
+					</button>
+				</div>
+			)}
+
+			{reaskOpen && canReask && !waiting && (
+				<div className="qcard-reask-editor" onClick={(e) => e.stopPropagation()}>
+					<textarea
+						className="qcard-reask-input"
+						value={effectiveDraft}
+						autoFocus
+						placeholder={t("questionCardReaskPlaceholder")}
+						rows={Math.max(2, Math.min(8, reaskDraft.split("\n").length + 1))}
+						onChange={(e) => setReaskDraft(e.target.value)}
+						onKeyDown={(e) => {
+							if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) {
+								e.preventDefault();
+								submitReask();
+							} else if (e.key === "Escape") {
+								setReaskOpen(false);
+							}
+						}}
+					/>
+					<div className="qcard-reask-actions">
+						<button type="button" className="btn sm" onClick={() => setReaskOpen(false)}>
+							{t("cancel")}
+						</button>
+						<button
+							type="button"
+							className="btn primary sm"
+							disabled={!effectiveDraft.trim() || reaskSending}
+							onClick={submitReask}
+						>
+							<FiEdit3 /> {t("reaskFromHere")}
+						</button>
+					</div>
+				</div>
+			)}
 		</div>
 	);
 });

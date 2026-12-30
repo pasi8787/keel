@@ -695,7 +695,7 @@ export class ClientStateStore {
 					stored?.disabledPluginTools ?? (stored ? [] : DEFAULT_CLIENT_SETTINGS.disabledPluginTools),
 				),
 			}),
-			toolsWrap: stored?.toolsWrap ?? (stored ? true : DEFAULT_CLIENT_SETTINGS.toolsWrap),
+			toolsWrap: stored?.toolsWrap ?? DEFAULT_CLIENT_SETTINGS.toolsWrap,
 			toolImagesEnabled: stored?.toolImagesEnabled ?? true,
 			keepRecentMessages: normalizeKeepRecentMessages(stored?.keepRecentMessages),
 			compactionPreviewTurns: normalizeCompactionPreviewTurns(stored?.compactionPreviewTurns),
@@ -822,7 +822,7 @@ export class ClientStateStore {
 				disabledHostTools: normalizeDisabledAgentTools(cur.disabledAgentTools),
 				disabledPluginTools: normalizeDisabledPluginTools(cur.disabledPluginTools),
 			}),
-			toolsWrap: settings.toolsWrap ?? cur.toolsWrap ?? true,
+			toolsWrap: settings.toolsWrap ?? cur.toolsWrap ?? false,
 			toolImagesEnabled: settings.toolImagesEnabled ?? cur.toolImagesEnabled ?? true,
 			keepRecentMessages: normalizeKeepRecentMessages(
 				settings.keepRecentMessages ?? cur.keepRecentMessages ?? DEFAULT_KEEP_RECENT_MESSAGES,

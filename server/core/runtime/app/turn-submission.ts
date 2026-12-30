@@ -7,7 +7,7 @@ import type { QueuedMessageEntry } from "../../../../shared/queue-utils.js";
 import { PromptIdempotencyGate } from "../../../../shared/prompt-idempotency.js";
 import { splitQuotedPrompt } from "../../../../shared/text-quote.js";
 import { applyPromptAutoTitle } from "./host-frames.js";
-import { isCompactionRejection, PromptParking } from "./prompt-parking.js";
+import { isCompactionRejection, PromptParking, type ParkedDeliveryPolicy } from "./prompt-parking.js";
 import { noteCompactionExternalInput } from "./session-compaction.js";
 import { TurnGatedError, turnGateOf } from "../domains/turns/index.js";
 import type { SessionRegistry } from "./session-registry.js";
@@ -74,16 +74,25 @@ export class TurnSubmission {
 	constructor(private readonly options: TurnSubmissionOptions) {}
 
 	async submit(input: string | TurnInput, queue?: boolean, target?: Conversation): Promise<TurnSubmitVerdict> {
+		return this.submitWithPolicy(input, queue === true ? "queue" : "direct", target);
+	}
+
+	private async submitWithPolicy(
+		input: string | TurnInput,
+		policy: ParkedDeliveryPolicy,
+		target?: Conversation,
+	): Promise<TurnSubmitVerdict> {
+		const queue = policy === "queue";
 		if (this.options.isDisposed()) return { ok: false, error: "core: client runtime is disposed" };
 		const turn = typeof input === "string" ? { text: input, visibleText: input } : input;
 		const conv = target ?? this.options.registry.activeConv() ?? this.options.createConversation();
 		if (turnGateOf(conv) === "compacting") {
 			// 压缩期间收到的输入会压后再投：它已经算「接管了方向」，收尾时不再自动续接旧 checkpoint。
 			noteCompactionExternalInput(conv);
-			this.parking.park(conv.id, turn, this.options.transport);
+			this.parking.park(conv.id, turn, this.options.transport, policy);
 			return { ok: true };
 		}
-		if (!this.idempotency.claim(conv.id, turn.clientId)) return { ok: true };
+		if (policy !== "notice" && !this.idempotency.claim(conv.id, turn.clientId)) return { ok: true };
 		this.options.turnInFlight.add(conv.id);
 		applyPromptAutoTitle(conv, turn.visibleText ?? turn.text);
 		this.options.pushConversations();
@@ -94,7 +103,7 @@ export class TurnSubmission {
 			if (!sessions) throw new Error("core: session registry is not wired");
 			const opened = await sessions.ensure(conv);
 			const shouldHybridAbort =
-				!queue &&
+				policy === "direct" &&
 				conv.phase === "running" &&
 				conv.queues.total() === 0 &&
 				!this.options.turns.hasActiveTool(conv.id) &&
@@ -124,7 +133,7 @@ export class TurnSubmission {
 			if (isCompactionRejection(error) || error instanceof TurnGatedError) {
 				this.idempotency.release(conv.id, turn.clientId);
 				noteCompactionExternalInput(conv);
-				this.parking.park(conv.id, turn, this.options.transport);
+				this.parking.park(conv.id, turn, this.options.transport, policy);
 				return { ok: true };
 			}
 			if (this.options.onTurnError) this.options.onTurnError(conv.id, error);
@@ -154,24 +163,37 @@ export class TurnSubmission {
 	private async drainParkedOnce(conversationId: string): Promise<boolean> {
 		const conv = this.options.registry.get(conversationId);
 		if (!conv || turnGateOf(conv) !== "open" || this.options.isDisposed()) return false;
-		const input = this.parking.take(conversationId);
-		if (!input) return false;
-		noteCompactionExternalInput(conv);
-		await this.submit(input, undefined, conv);
-		return true;
+		const batch = this.parking.drainBatch(conversationId);
+		if (batch.length === 0) return false;
+		let delivered = false;
+		for (let i = 0; i < batch.length; i++) {
+			const parked = batch[i]!;
+			if (turnGateOf(conv) !== "open" || this.options.isDisposed()) {
+				this.parking.requeueFront(conversationId, batch.slice(i));
+				break;
+			}
+			noteCompactionExternalInput(conv);
+			const verdict = await this.submitWithPolicy(parked.input, parked.policy, conv);
+			if (!verdict.ok) {
+				this.parking.requeueFront(conversationId, batch.slice(i));
+				break;
+			}
+			delivered = true;
+		}
+		return delivered;
 	}
 
 	/**
 	 * 门关时唯一的去处（`TurnRunner.deliver()` 的 `park` 口）：留队，等 `compaction_end` 的排空点重投。
 	 * 返回 false = 这条对话已经不收输入（退役 / 已摘），调用方如实报 `missed`。
 	 */
-	park(conversationId: string, input: string | TurnInput): boolean {
+	park(conversationId: string, input: string | TurnInput, policy: ParkedDeliveryPolicy = "notice"): boolean {
 		if (this.options.isDisposed()) return false;
 		const conv = this.options.registry.get(conversationId);
 		if (!conv || turnGateOf(conv) === "closed") return false;
 		const turn = typeof input === "string" ? { text: input, visibleText: input } : input;
 		noteCompactionExternalInput(conv);
-		this.parking.park(conversationId, turn, this.options.transport);
+		this.parking.park(conversationId, turn, this.options.transport, policy);
 		return true;
 	}
 

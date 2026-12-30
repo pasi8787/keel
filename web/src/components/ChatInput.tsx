@@ -121,6 +121,7 @@ export const ChatInput = memo(function ChatInput({
 	dshPresetDefault,
 	dshBlank,
 	conversationId,
+	switchUnconfirmed,
 	sessionDraft,
 	sessionId,
 	preserveDraftAcrossConversations = false,
@@ -648,6 +649,7 @@ export const ChatInput = memo(function ChatInput({
 		botDraftDefaultPrompt,
 		cwd,
 		conversationId,
+		switchUnconfirmed,
 		commandTemplates,
 		model: modelState?.model,
 	});
@@ -771,6 +773,13 @@ export const ChatInput = memo(function ChatInput({
 			});
 			return;
 		}
+		if (e.key === "Enter" && streaming && !goalMode) {
+			if (e.altKey || (effectiveSendKey === "enter" && (e.ctrlKey || e.metaKey) && !e.shiftKey)) {
+				e.preventDefault();
+				submit(true);
+				return;
+			}
+		}
 		const enterAction = resolveEnterAction({
 			key: e.key,
 			shiftKey: e.shiftKey,
@@ -781,9 +790,8 @@ export const ChatInput = memo(function ChatInput({
 		});
 		if (enterAction === "send") {
 			e.preventDefault();
-			// 无轮中注入通道（`!canSteer`）时按钮栏只给「排队」，Enter 走同一条口径：
-			// 否则同一动作在键盘/鼠标两条路径上落进不同队列，出现幽灵排队（#1268）。
-			submit(streaming && !goalMode && capabilities.steer === false);
+			// 流式期主发送键：支持轮中注入走 steer；不支持则打断并发送；Alt+Enter / Ctrl+Enter 显式排队（#1274）。
+			submit(false, streaming && !goalMode && capabilities.steer === false);
 			return;
 		}
 		if (enterAction === "newline") {
@@ -871,7 +879,7 @@ export const ChatInput = memo(function ChatInput({
 		<div className="inputbox-actions">
 			{streaming && !goalMode ? (
 				canSubmit ? (
-					<div className={`split-send${!canSteer ? " single" : ""}`}>
+					<div className="split-send">
 						<button
 							type="button"
 							className="split-queue"
@@ -881,17 +889,23 @@ export const ChatInput = memo(function ChatInput({
 						>
 							<FiList />
 						</button>
-						{canSteer && (
-							<button
-								type="button"
-								className="split-steer"
-								title={isModEnter ? t("steerTipMod") : t("steerTip")}
-								aria-label={t("queueSteerTag")}
-								onClick={() => submit()}
-							>
-								<FiArrowUp />
-							</button>
-						)}
+						<button
+							type="button"
+							className={`split-steer${!canSteer ? " split-interrupt" : ""}`}
+							title={
+								canSteer
+									? isModEnter
+										? t("steerTipMod")
+										: t("steerTip")
+									: isModEnter
+										? t("interruptSendTipMod")
+										: t("interruptSendTip")
+							}
+							aria-label={canSteer ? t("queueSteerTag") : t("interruptSendTag")}
+							onClick={() => submit(false, !canSteer)}
+						>
+							<FiArrowUp />
+						</button>
 					</div>
 				) : (
 					<button

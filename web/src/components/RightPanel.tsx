@@ -417,11 +417,8 @@ export const RightPanel = memo(function RightPanel({
 		if (cwd !== lastCwd.current) {
 			const isInitialMount = lastCwd.current === undefined;
 			lastCwd.current = cwd;
-			if (isInitialMount) {
-				request("", { silent: true });
-			} else {
-				setCurrentPath("");
-			}
+			request("", { silent: !isInitialMount });
+			setCurrentPath("");
 		}
 		const timer = setInterval(() => {
 			if (document.visibilityState === "hidden") return;

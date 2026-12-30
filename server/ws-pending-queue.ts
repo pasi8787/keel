@@ -27,6 +27,7 @@ export function clientMessageByteLimit(type: string, helloReceived = true): numb
 		case "upload_file":
 		case "prompt":
 		case "edit_message":
+		case "reask_from_tool":
 			return MAX_ATTACHMENT_WS_BYTES;
 		default:
 			return MAX_CONTROL_WS_BYTES;

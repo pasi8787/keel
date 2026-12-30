@@ -68,11 +68,18 @@ export function createConversationBridge(ports: ConversationBridgePorts) {
 		const resolved = resolveLocalKey(target.key);
 		if (resolved.convId) {
 			try {
-				await ports.cs.switchConversation(resolved.convId);
-
-				if (ports.engineId !== "pi" && ports.cs.activeConversationId) {
+				const switched = await ports.cs.switchConversation(resolved.convId);
+				if (switched === false) {
+					return {
+						ok: false,
+						code: "error",
+						error: "未能打开目标会话（目标不存在或当前不可达）",
+						key: target.key,
+					};
+				}
+				if (ports.cs.activeConversationId) {
 					const active = ports.cs.activeConversationId();
-					if (active && active !== resolved.convId) {
+					if (active !== resolved.convId) {
 						return {
 							ok: false,
 							code: "forbidden_channel",
@@ -86,7 +93,22 @@ export function createConversationBridge(ports: ConversationBridgePorts) {
 		}
 		if (ports.engineId !== "pi") {
 			const path = resolved.sessionFile || resolved.convId || target.key.id;
-			await ports.cs.switchSession(path);
+			const switched = await ports.cs.switchSession(path);
+			if (switched === false) {
+				return { ok: false, code: "session_not_found", error: "未能打开目标会话", key: target.key };
+			}
+			if (ports.cs.activeConversationId) {
+				const active = ports.cs.activeConversationId();
+				const expected = resolved.convId || target.key.id;
+				if (active !== expected && active !== path) {
+					return {
+						ok: false,
+						code: "error",
+						error: "未能切换到目标会话，已保持在当前对话",
+						key: target.key,
+					};
+				}
+			}
 			return { ok: true, key: target.key };
 		}
 

@@ -1,4 +1,4 @@
-import type { UiMessage, UiToolCallBlock } from "../../shared/protocol.js";
+import type { PromptAttachment, UiMessage, UiToolCallBlock } from "../../shared/protocol.js";
 import type { UniversalConversation } from "./universal-types.js";
 
 export interface TranscriptEditHost {
@@ -61,6 +61,44 @@ export async function deleteUniversalMessage(
 	const drop = new Set(ids);
 	conv.messages = conv.messages.filter((message) => !drop.has(message.id));
 	await host.settleTranscript(conv, true);
+}
+
+export async function reaskUniversalFromTool(
+	host: TranscriptEditHost,
+	prompt: (text: string, attachments: PromptAttachment[] | undefined, conv: UniversalConversation) => Promise<unknown>,
+	toolCallId: string,
+	text: string,
+	attachments?: PromptAttachment[],
+	conversationId?: string,
+): Promise<void> {
+	const conv = (conversationId ? host.findConversation(conversationId) : undefined) ?? host.activeConversation();
+	const trimmed = text.trim();
+	if (!conv || !toolCallId || (!trimmed && !attachments?.length)) {
+		host.notice("warning", "重问内容为空，已取消", "Re-ask content is empty — cancelled");
+		host.flushSnapshot();
+		return;
+	}
+	if (host.hasActiveTurn(conv.id)) await host.abortConversation(conv.id);
+	const idx = conv.messages.findIndex((message) =>
+		message.content.some((block) => block.type === "toolCall" && (block as { id?: string }).id === toolCallId),
+	);
+	let userIdx = -1;
+	for (let i = idx - 1; i >= 0; i--) {
+		if (conv.messages[i]?.role === "user") {
+			userIdx = i;
+			break;
+		}
+	}
+	if (userIdx < 0) {
+		host.notice("error", "找不到这次问卷之前的提问消息", "User message before this questionnaire not found");
+		host.flushSnapshot();
+		return;
+	}
+	conv.messages = conv.messages.slice(0, userIdx);
+	conv.driverSessionId = undefined;
+	await host.settleTranscript(conv, true);
+	host.flushSnapshot();
+	await prompt(trimmed, attachments, conv);
 }
 
 export async function rollbackUniversalSession(

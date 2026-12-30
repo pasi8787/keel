@@ -82,19 +82,22 @@ function isSubagentInScope(
 	}
 }
 
+/** 与服务端 dismissFinishedSubagents 同一判定：非运行后代、非当前会话、且没有仍在运行的子代理后代（容器保留）。 */
 export function finishedSubagentCountFor(list: SessionRow[], activeConversationId: string, scopeId?: string): number {
-	if (!scopeId) {
-		return list.filter((c) => rowIsSubagent(c) && !c.activity.streaming && rowId(c) !== activeConversationId).length;
-	}
 	const byFamilyId = new Map(list.map((c) => [rowFamilyId(c), c]));
-	const scopeFamilyId = scopeFamilyIdOf(list, scopeId);
-	return list.filter(
-		(c) =>
-			rowIsSubagent(c) &&
-			!c.activity.streaming &&
-			rowId(c) !== activeConversationId &&
-			isSubagentInScope(byFamilyId, c, scopeFamilyId, true),
-	).length;
+	const scopeFamilyId = scopeId ? scopeFamilyIdOf(list, scopeId) : undefined;
+	const hasRunningChild = (row: SessionRow): boolean =>
+		list.some(
+			(other) =>
+				other.activity.streaming &&
+				rowId(other) !== rowId(row) &&
+				isSubagentInScope(byFamilyId, other, rowFamilyId(row), false),
+		);
+	return list.filter((c) => {
+		if (!rowIsSubagent(c) || c.activity.streaming || rowId(c) === activeConversationId) return false;
+		if (scopeFamilyId !== undefined && !isSubagentInScope(byFamilyId, c, scopeFamilyId, true)) return false;
+		return !hasRunningChild(c);
+	}).length;
 }
 
 export function countScopeSubagents(list: SessionRow[], scopeId?: string): number {

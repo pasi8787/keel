@@ -917,8 +917,8 @@ export function WorkspaceShell({
 																		onRetry={onRetry}
 																		onRemoveQueued={onRemoveQueued}
 																		onRecallQueued={onRecallQueued}
-																		thinkingWrap={chat.settings?.thinkingWrap ?? true}
-																		toolsWrap={chat.settings?.toolsWrap ?? true}
+																		thinkingWrap={chat.settings?.thinkingWrap ?? false}
+																		toolsWrap={chat.settings?.toolsWrap ?? false}
 																		toolImages={chat.settings?.toolImagesEnabled ?? true}
 																		keepRecent={chat.settings?.keepRecentMessages}
 																		compactionPreviewTurns={chat.settings?.compactionPreviewTurns ?? 0}
@@ -1272,6 +1272,7 @@ export function WorkspaceShell({
 														dshPresetDefault={chat.dshPresets?.defaultPreset}
 														dshBlank={(chat.state?.messages?.length ?? 0) === 0}
 														conversationId={chat.activeConversationId || chat.state?.conversationId || ""}
+														switchUnconfirmed={Boolean(chat.stateFromCache)}
 														sessionDraft={chat.state?.draft ?? null}
 														sessionId={chat.state?.sessionId ?? ""}
 														preserveDraftAcrossConversations={chat.settings?.preserveDraftAcrossConversations ?? false}

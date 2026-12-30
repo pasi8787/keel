@@ -11,7 +11,7 @@ export interface FilesHandlers {
 	listFiles(path?: string): Promise<void>;
 	searchFiles(query: string, reqId: number, scope?: string): Promise<void>;
 	readFile(path: string): Promise<void>;
-	writeFile(path: string, text: string): Promise<void>;
+	writeFile(path: string, text: string, baseCwd?: string): Promise<void>;
 	uploadFile(dirPath: string, name: string, data: string, uploadId?: string): Promise<void>;
 	makeDir(path: string, setAsCwd?: boolean): Promise<void>;
 	createEntry(dir: string, name: string, kind: "file" | "dir"): Promise<void>;
@@ -46,7 +46,7 @@ export function createFilesHandlers(options: FilesHandlersOptions): FilesHandler
 		listFiles: (path) => files("listFiles").listFiles(path),
 		searchFiles: (query, reqId, scope) => files("searchFiles").searchFiles(query, reqId, scope),
 		readFile: (path) => files("readFile").readFile(path),
-		writeFile: (path, text) => files("writeFile").writeFile(path, text),
+		writeFile: (path, text, baseCwd) => files("writeFile").writeFile(path, text, baseCwd),
 		uploadFile: (dirPath, name, data, uploadId) => files("uploadFile").uploadFile(dirPath, name, data, uploadId),
 		createEntry: (dir, name, kind) => files("createEntry").createEntry(dir, name, kind),
 		renameEntry: (path, newName) => files("renameEntry").renameEntry(path, newName),

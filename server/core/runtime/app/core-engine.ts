@@ -237,6 +237,10 @@ export class CoreEngine implements EngineService {
 			deliverTo: (cid, msg) => this.deliverTo(cid, msg),
 
 			forwardSharedSnapshot: (cid, _product, options) => this.sharedViewers.refreshOwner(cid, this.runtimes, options),
+			sharedViewerEntryOf: (viewerId) => {
+				const e = this.sharedViewers.entry(viewerId);
+				return e ? { ownerId: e.ownerId, conversationId: e.conversationId, readOnly: e.readOnly } : undefined;
+			},
 			runtimes: this.runtimes,
 			sockets: this.sockets,
 			claims: this.claims,

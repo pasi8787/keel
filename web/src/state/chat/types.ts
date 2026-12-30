@@ -165,6 +165,14 @@ export interface ChatState {
 	ready: boolean;
 
 	connectionEpoch?: number;
+
+	/**
+	 * 已应用快照的 rev 水位（按 connectionEpoch 记账）。
+	 * 手机/隧道这类高延迟链路上，「按 rev 请求的补帧」与更新的增量帧会互相超车：
+	 * 迟到的整帧一旦无脑覆盖，画面上已经出现的回复会退回上一拍（甚至退成空白的「正在思考」），
+	 * 再等到下一次整帧才一次性蹦出来。这里用单调水位把旧帧挡在门外。
+	 */
+	snapshotRevFloor?: { epoch: number; rev: number; conversationId?: string } | null;
 	state: UiState | null;
 
 	stateFromCache?: boolean;
@@ -697,7 +705,14 @@ export type Action =
 	| { type: "claude_permission"; modes: string[]; current: string }
 	| { type: "host_metrics"; metrics?: UiHostMetrics; latencyMs?: number | null }
 	| { type: "sandbox_diff"; diff: SandboxDiffView | null }
-	| { type: "optimistic_queue_add"; text: string; attachments?: PromptAttachment[]; queue?: boolean; clientId?: string }
+	| {
+			type: "optimistic_queue_add";
+			text: string;
+			attachments?: PromptAttachment[];
+			queue?: boolean;
+			interrupt?: boolean;
+			clientId?: string;
+	  }
 	| { type: "optimistic_prompt_echo"; text: string; attachments?: PromptAttachment[]; clientId?: string }
 	| { type: "prompt_queued"; conversationId: string; text: string; clientId?: string }
 	| { type: "optimistic_queue_remove"; kind: "steer" | "followUp"; text: string; index?: number; id?: string }

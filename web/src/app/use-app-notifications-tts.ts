@@ -38,6 +38,7 @@ export function useAppNotificationsAndTts({
 	const t = useT();
 	const prevStreamingMapRef = useRef<Map<string, boolean> | null>(null);
 	const prevActiveIdRef = useRef<string | null>(null);
+	const prevRowStreamingRef = useRef<Set<string>>(new Set());
 	const latestMessagesRef = useRef(chat.state?.messages);
 	latestMessagesRef.current = chat.state?.messages;
 	const notifiedDialogIds = useRef<Set<number>>(new Set());
@@ -87,6 +88,8 @@ export function useAppNotificationsAndTts({
 			...(row.badges?.error ? { error: row.badges.error } : {}),
 			isSubagent: rowIsSubagent(row),
 		}));
+		const prevRowStreaming = prevRowStreamingRef.current;
+		prevRowStreamingRef.current = new Set(cueConversations.filter((c) => c.isStreaming).map((c) => c.id));
 		const cues = diffStreamingCues(
 			prevStreamingMapRef.current,
 			activeId,
@@ -97,6 +100,7 @@ export function useAppNotificationsAndTts({
 				(!!chat.state?.completionPending ||
 					!!chat.state?.queue?.steering.length ||
 					!!chat.state?.queue?.followUp.length),
+			prevRowStreaming,
 		);
 		prevStreamingMapRef.current = cues.nextMap;
 		prevActiveIdRef.current = activeId;

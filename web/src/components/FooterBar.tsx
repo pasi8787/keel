@@ -23,6 +23,7 @@ const FALLBACK_BOTTOMBAR: { id: string; align: "start" | "end" }[] = [
 	{ id: "host:ctx", align: "start" },
 	{ id: "host:cost", align: "start" },
 	{ id: "host:cache", align: "start" },
+	{ id: "host:analysis", align: "start" },
 	{ id: "host:msg-count", align: "start" },
 	{ id: "host:plugin-status", align: "start" },
 	{ id: "host:status-delegate", align: "start" },

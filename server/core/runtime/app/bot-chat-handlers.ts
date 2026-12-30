@@ -26,7 +26,9 @@ export function createBotChatHandlersFor(runtime: BotChatRuntime): BotChatHandle
 		return {
 			emitNotice: (level, text, textEn) => session.emitNotice(level, text, textEn),
 			setCwd: (path) => runtime.surface().workspace().setCwd(path),
-			switchConversation: (id) => session.switchConversation(id),
+			switchConversation: async (id) => {
+				await session.switchConversation(id);
+			},
 			switchSession: (path) => runtime.surface().entity().switchSession(path),
 			newChat: (preset, ephemeral, onReady, independent, botId) =>
 				session.newChat(preset, ephemeral, onReady, independent, botId),

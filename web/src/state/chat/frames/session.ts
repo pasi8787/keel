@@ -10,7 +10,6 @@ import {
 	findSessionRowBySessionId,
 } from "../../../features/sidebar/session-rows-split";
 import { earlierPageNeedsResync } from "../../../history-window";
-import { isMobileRuntime } from "../../../mobile-runtime";
 import { handleNativeCliEvent } from "../../../native-cli-events";
 import { resolveNewChatResult } from "../../../new-chat-request";
 import { receiveSessionTree } from "../../../features/session-tree/session-tree-store";
@@ -37,7 +36,11 @@ export const sessionFrames: FrameHandlerMap = {
 		retryRef.current = 0;
 		const mine = typeof __BUILD_ID__ !== "undefined" ? __BUILD_ID__ : "";
 		const autoReload = chatApi.current.chat.settings?.autoReload ?? true;
-		if (!isMobileRuntime() && autoReload && msg.buildId && mine && msg.buildId !== mine) {
+		// 服务端换了构建就刷一次（桌面 + 手机都刷）：只在页面可见且没在跑轮次时刷，一个构建一次
+		// （sessionStorage 记账）。不刷的话手机上会一直跑旧的 JS —— 「改了没生效」多半就是这个。
+		const pageVisible = typeof document === "undefined" || document.visibilityState !== "hidden";
+		const busy = chatApi.current.chat.state?.isStreaming === true;
+		if (autoReload && pageVisible && !busy && msg.buildId && mine && msg.buildId !== mine) {
 			const key = `pi-web-ui-reloaded-${msg.buildId}`;
 			try {
 				if (!sessionStorage.getItem(key)) {

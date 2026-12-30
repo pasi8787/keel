@@ -203,6 +203,7 @@ export class SessionRegistry {
 			tools: this.options.toolsFor?.(conv),
 			customTools: this.options.customToolsFor?.(conv),
 			...(this.options.uiContextOf ? { uiContext: this.options.uiContextOf(conv) } : {}),
+			...(conv.isRun ? { disableScheduleRuntime: true } : {}),
 
 			...(this.promptRender && !conv.isRun
 				? {

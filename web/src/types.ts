@@ -21,6 +21,7 @@ export interface FileListing {
 }
 
 export interface FileContent {
+	cwd?: string;
 	path: string;
 	name: string;
 	kind: "image" | "video" | "audio" | "pdf" | "text" | "none";

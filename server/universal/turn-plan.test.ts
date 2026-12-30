@@ -163,3 +163,22 @@ describe("planIngest", () => {
 		expect(planIngest(base).saveConversation).toBe(true);
 	});
 });
+
+describe("planTurnOpen explicit interrupt (#1274)", () => {
+	it("returns abort-resend even with tools in flight and queued messages", () => {
+		const baseInput = { subagentReadOnly: false, switchingProject: false, disposed: false, abortRequested: false };
+		const turn = {
+			pendingToolCalls: 2,
+			steeringQueue: [{ text: "s" }],
+			followUpQueue: [{ text: "f" }],
+			steeringInFlight: true,
+			driver: { getEngineCapabilities: () => ({ steer: false }), steerPreempts: false },
+		} as unknown as ActiveUniversalTurn;
+		expect(planTurnOpen({ ...baseInput, activeTurn: turn, interruptRequested: true })).toEqual({
+			kind: "abort-resend",
+		});
+		expect(planTurnOpen({ ...baseInput, activeTurn: turn, interruptRequested: true, queueRequested: true })).toEqual({
+			kind: "queue-follow-up",
+		});
+	});
+});

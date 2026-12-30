@@ -3,7 +3,7 @@ import type { ServerMessage } from "../../shared/protocol.js";
 import type { PluginRunEvent } from "../core/runtime/contracts/plugin.js";
 import type { AgentEventSink } from "./driver-base.js";
 import type { UniversalSessionStore } from "./session-store.js";
-import { makeTurnErrorMessage, type ActiveUniversalTurn } from "./turn-plan.js";
+import { makeTurnErrorMessage, stashQueueAfterInterrupt, type ActiveUniversalTurn } from "./turn-plan.js";
 import { hasUniversalHistoryRow } from "./session-rows.js";
 import type { UniversalConversation } from "./universal-types.js";
 
@@ -71,7 +71,7 @@ export function attachUniversalTurnError(host: TurnAbortHost, turn: ActiveUniver
 export function emitUniversalDelta(
 	host: TurnAbortHost,
 	turn: ActiveUniversalTurn,
-	assistantMessageEvent: { type: string; delta?: string },
+	assistantMessageEvent: { type: string; contentIndex?: number; delta?: string },
 ): void {
 	if (!turn.streamingMessage) return;
 	const seq = (host.deltaSeqByConversation.get(turn.conv.id) ?? 0) + 1;
@@ -97,20 +97,34 @@ export function emitUniversalDelta(
 	}
 }
 
-export async function abortUniversalConversation(host: TurnAbortHost, conversationId: string): Promise<void> {
+export interface AbortUniversalOptions {
+	preserveQueue?: boolean;
+	silent?: boolean;
+}
+
+export async function abortUniversalConversation(
+	host: TurnAbortHost,
+	conversationId: string,
+	options?: AbortUniversalOptions,
+): Promise<void> {
 	const existing = host.conversationAborts.get(conversationId);
 	if (existing) return existing;
 	const turn = host.activeTurns.get(conversationId);
-	if (!turn) return;
+	if (!turn) {
+		if (!options?.silent) host.emitNotice("info", "已停止生成", "Generation stopped");
+		return;
+	}
 	host.denyPendingApprovals("aborted", conversationId);
 	turn.abortController.abort();
 	host.cancelQuestions(conversationId, "Generation stopped");
+	const preserved = options?.preserveQueue ? [...turn.steeringQueue, ...turn.followUpQueue] : [];
+	turn.steeringQueue.length = 0;
+	turn.followUpQueue.length = 0;
 	const aborting = Promise.resolve().then(async () => {
-		turn.steeringQueue.length = 0;
-		turn.followUpQueue.length = 0;
 		host.finalizeTurn(turn);
 		await turn.driver.abort();
-		host.emitNotice("info", "已停止生成", "Generation stopped");
+		if (preserved.length > 0) stashQueueAfterInterrupt(turn.conv.id, preserved);
+		if (!options?.silent) host.emitNotice("info", "已停止生成", "Generation stopped");
 	});
 	host.conversationAborts.set(conversationId, aborting);
 	try {

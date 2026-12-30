@@ -191,7 +191,8 @@ export function createLocalCommands(
 		}
 		if (
 			broker() &&
-			(msg.type === "prompt" ||
+			(msg.type === "reask_from_tool" ||
+				msg.type === "prompt" ||
 				msg.type === "new_chat" ||
 				msg.type === "new_cli_chat" ||
 				msg.type === "switch_conversation" ||

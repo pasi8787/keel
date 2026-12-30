@@ -379,6 +379,15 @@ export const BUILTIN_UI_ITEMS: BuiltinUiItem[] = [
 		group: "usage",
 	},
 	{
+		id: "host:analysis",
+		slot: "bottombar",
+		labelKey: "analysis",
+		icon: "activity",
+		kind: "action",
+		order: 17,
+		group: "usage",
+	},
+	{
 		id: "host:msg-count",
 		slot: "bottombar",
 		labelKey: "messages",

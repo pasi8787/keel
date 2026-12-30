@@ -326,6 +326,7 @@ export type ServerMessage =
 	| { type: "file_write_result"; path: string; ok: boolean; error?: string }
 	| {
 			type: "file_content";
+			cwd?: string;
 			path: string;
 			name: string;
 			kind: "image" | "video" | "audio" | "pdf" | "text" | "none";

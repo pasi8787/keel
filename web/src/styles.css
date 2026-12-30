@@ -39,6 +39,7 @@
 @import "./styles/sound.css" layer(base);
 @import "./styles/attachments.css" layer(base);
 @import "./styles/statusbar.css" layer(base);
+@import "./styles/analysis.css" layer(base);
 @import "./styles/plan-board.css" layer(base);
 @import "./styles/present.css" layer(base);
 @import "./styles/device-groups.css" layer(base);

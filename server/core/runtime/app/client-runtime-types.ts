@@ -53,6 +53,7 @@ export interface ClientRuntimeOptions extends GoalHostPorts {
 	clientId: ClientId;
 	cwd: string;
 	workspaceRoots?: readonly string[];
+	sharedFileScope?: () => { cwd: string; readOnly: boolean } | undefined;
 	onCwdChanged?: (cwd: string, roots: readonly string[]) => void;
 	onConversationChanged?: () => void;
 
@@ -226,7 +227,7 @@ export interface DispatchRuntime {
 
 	drainParkedPrompts(conversationId: string): Promise<boolean>;
 
-	parkTurn(conversationId: string, input: string | TurnInput): boolean;
+	parkTurn(conversationId: string, input: string | TurnInput, policy?: "notice" | "queue" | "direct"): boolean;
 
 	noteConversation(conversationId: string, text: string, structured?: NoteStructured): Promise<void>;
 

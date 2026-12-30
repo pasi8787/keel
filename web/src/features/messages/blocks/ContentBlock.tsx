@@ -14,7 +14,7 @@ import { useTurnStreaming } from "../../../turn-streaming";
 import { openImageLightbox } from "../../../image-lightbox-bridge";
 import { rememberedImageSize, rememberImageSize } from "../../../image-aspect";
 import { resolvePresentArgs } from "../../../present-items";
-import type { ToolStatus, UiContentBlock, UiMessage } from "../../../types";
+import type { PromptAttachment, ToolStatus, UiContentBlock, UiMessage } from "../../../types";
 import type { UiSlotEntry } from "../../../ui-slots";
 import { useCopyFeedback } from "../../../use-copy-feedback";
 import {
@@ -52,6 +52,7 @@ export function Block({
 	parentDurationMs,
 	parentId,
 	blockIndex,
+	questionnaireReask,
 }: {
 	block: UiContentBlock;
 	toolResults: ReadonlyMap<string, UiMessage>;
@@ -77,6 +78,12 @@ export function Block({
 	parentDurationMs?: number;
 	parentId?: string;
 	blockIndex?: number;
+	questionnaireReask?: {
+		toolCallId: string;
+		conversationId?: string;
+		userText?: string;
+		attachments?: PromptAttachment[];
+	};
 }) {
 	const turnStreaming = useTurnStreaming();
 	const t = useT();
@@ -250,6 +257,7 @@ export function Block({
 				<ToolCallBlock
 					block={toolCall}
 					view={view}
+					questionnaireReask={questionnaireReask}
 					onKillBash={onKillBash}
 					wrap={toolsWrap}
 					showImages={toolImages ?? true}

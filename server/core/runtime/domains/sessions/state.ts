@@ -1,3 +1,4 @@
+import { isRunKind } from "../../kernel/conversation/kind.js";
 import type { ClientId } from "../../contracts/ids.js";
 import type { Conversation } from "../../kernel/conversation/index.js";
 import type { ConversationRegistry } from "../../kernel/conversation/index.js";
@@ -99,18 +100,53 @@ export function createConversationStateHandlers(options: ConversationStateOption
 
 		async dismissFinishedSubagents(parentId?: string): Promise<void> {
 			const raw = parentId?.trim();
-
-			const parent = raw ? resolveConversationByRowId(options.registry, raw, options.sessionIdOf) : undefined;
-			if (raw && !parent) {
+			if (!raw) {
+				notice(
+					"warning",
+					"请指定要清理子代理的父对话",
+					"Specify a parent conversation to dismiss its finished subagents",
+				);
+				return;
+			}
+			const parent = resolveConversationByRowId(options.registry, raw, options.sessionIdOf);
+			if (!parent) {
 				notice("warning", "该对话不存在或已关闭", "This conversation does not exist or is already closed");
 				return;
 			}
-			const root = parent?.id;
+			const root = parent.id;
+			const byId = new Map(options.registry.list().map((c) => [c.id, c]));
+			const inScope = (c: typeof byId extends Map<string, infer V> ? V : never): boolean => {
+				let cur = c.meta.parentId ? byId.get(c.meta.parentId) : undefined;
+				const seen = new Set<string>();
+				while (cur && !seen.has(cur.id)) {
+					if (cur.id === root) return true;
+					seen.add(cur.id);
+					cur = cur.meta.parentId ? byId.get(cur.meta.parentId) : undefined;
+				}
+				return false;
+			};
+			const closedIds = new Set<string>();
 			for (const conv of [...options.registry.list()]) {
-				if (conv.meta.kind !== "subagent") continue;
-				if (root && conv.meta.parentId !== root) continue;
-
+				if (!isRunKind(conv.meta.kind)) continue;
 				if (conv.phase === "running") continue;
+				if (!inScope(conv)) continue;
+				// 若某已结束后代下面还有正在运行的子代理，保留该祖先容器，避免运行中子行失去父链。
+				const hasRunningDescendant = options.registry.list().some((other) => {
+					if (other.phase !== "running" || !isRunKind(other.meta.kind)) return false;
+					let cur = other.meta.parentId ? byId.get(other.meta.parentId) : undefined;
+					const seen = new Set<string>();
+					while (cur && !seen.has(cur.id)) {
+						if (cur.id === conv.id) return true;
+						seen.add(cur.id);
+						cur = cur.meta.parentId ? byId.get(cur.meta.parentId) : undefined;
+					}
+					return false;
+				});
+				if (hasRunningDescendant) continue;
+				closedIds.add(conv.id);
+			}
+			for (const conv of [...options.registry.list()]) {
+				if (!closedIds.has(conv.id)) continue;
 				conv.retire();
 				conv.finishRetire();
 				options.registry.remove(conv.id);

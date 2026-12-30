@@ -59,6 +59,7 @@ export interface UseComposerSubmitOptions {
 	botDraftDefaultPrompt?: string;
 	cwd: string;
 	conversationId?: string;
+	switchUnconfirmed?: boolean;
 	commandTemplates: Parameters<typeof expandTemplateCommand>[1];
 	model?: { provider: string; id: string } | null;
 }
@@ -99,6 +100,7 @@ export function useComposerSubmit({
 	botDraftDefaultPrompt,
 	cwd,
 	conversationId,
+	switchUnconfirmed,
 	commandTemplates,
 	model,
 }: UseComposerSubmitOptions) {
@@ -170,12 +172,14 @@ export function useComposerSubmit({
 		queue: boolean,
 		onAccepted: () => void,
 		focusOnAccept: boolean,
+		interrupt = false,
 	) => {
 		if (
 			!appSend({
 				type: "prompt",
 				text: promptText,
 				queue,
+				...(interrupt && !queue ? { interrupt: true } : {}),
 				attachments: buildPromptAttachments(),
 				...(conversationId ? { targetConversationId: conversationId } : {}),
 			})
@@ -192,8 +196,12 @@ export function useComposerSubmit({
 		if (focusOnAccept) taRef.current?.focus();
 	};
 
-	const submit = (queue = false) => {
+	const submit = (queue = false, interrupt = false) => {
 		if (submittedInRenderRef.current) return;
+		if (switchUnconfirmed) {
+			onNotice("warning", t("sessionInitializingNotice"));
+			return;
+		}
 		const trimmed = text.trim();
 		const hasAttach = attachments.length > 0;
 
@@ -362,6 +370,7 @@ export function useComposerSubmit({
 					setBotDraftMode(false);
 				},
 				true,
+				interrupt,
 			);
 			return;
 		}
@@ -375,6 +384,7 @@ export function useComposerSubmit({
 				clearDraftAfterConsume();
 			},
 			true,
+			interrupt,
 		);
 	};
 

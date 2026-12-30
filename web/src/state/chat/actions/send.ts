@@ -128,6 +128,7 @@ export function sendClientMessage(deps: SendMessageDeps, msg: ClientMessage, con
 			inFlight?.kind === "open_session" &&
 			"requestId" in inFlight &&
 			(inFlight as { targetKey?: unknown }).targetKey !== undefined &&
+			inFlight.requestId === msg.requestId &&
 			JSON.stringify((inFlight as { targetKey?: unknown }).targetKey) === JSON.stringify(msg.key);
 		if (!alreadyHeading) {
 			ops.start({
@@ -286,6 +287,7 @@ export function sendClientMessage(deps: SendMessageDeps, msg: ClientMessage, con
 				text: msg.text,
 				attachments: msg.attachments,
 				queue: msg.queue,
+				...(msg.interrupt === true ? { interrupt: true } : {}),
 				clientId: promptClientId,
 			});
 			dispatch({

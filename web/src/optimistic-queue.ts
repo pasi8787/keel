@@ -292,6 +292,7 @@ export function recordOptimisticQueueAdd(
 		text: string;
 		attachments?: readonly PromptAttachment[];
 		queue?: boolean;
+		interrupt?: boolean;
 		clientId?: string;
 		goalReviewing?: boolean;
 		now?: number;
@@ -299,6 +300,7 @@ export function recordOptimisticQueueAdd(
 ): { tracker: OptimisticQueueTracker; state: UiState | null } {
 	const now = opts.now ?? Date.now();
 	if (
+		(opts.interrupt === true && opts.queue !== true) ||
 		!shouldOptimisticallyQueuePrompt({
 			state,
 			text: opts.text,

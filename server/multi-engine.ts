@@ -510,15 +510,28 @@ export class MultiEngineBroker {
 		}
 
 		if (msg.type === "open_session_command") {
-			for (const [engine, entry] of this.attached) {
-				if (engine === effectiveEngine) continue;
-				try {
-					entry.service.closeSharedConversation?.(this.options.clientId);
-				} catch {}
+			const targetKeyId = msg.key.id;
+			const addressKey = normalizePathKey(msg.key.id);
+			const isNativeCliTarget =
+				this.nativeCliConvIds.has(targetKeyId) || Boolean(addressKey && this.nativeCliSessionKeys.has(addressKey));
+			if (isNativeCliTarget) {
+				this.cliOverlayActive = true;
+			} else {
+				const wasCliOverlay = this.cliOverlayActive;
+				this.cliOverlayActive = false;
+				if (wasCliOverlay) {
+					this.needsFullSnapshot.add(effectiveEngine);
+					this.emitAllMergedSessionRows();
+				}
 			}
 			if (effectiveEngine !== this.activeEngine) {
 				const cs = await this.switchActiveEngine(effectiveEngine);
 				if (!cs) {
+					if (isNativeCliTarget) {
+						const cliCs = await this.ensureAttached("pi");
+						this.emitAllMergedSessionRows();
+						return withService("pi", cliCs);
+					}
 					this.options.send({
 						type: "session_command_result",
 						requestId: msg.requestId,
@@ -530,6 +543,11 @@ export class MultiEngineBroker {
 					return { handled: true };
 				}
 				return withService(effectiveEngine, cs);
+			}
+			if (isNativeCliTarget && effectiveEngine !== "pi") {
+				const cliCs = await this.ensureAttached("pi");
+				this.emitAllMergedSessionRows();
+				return withService("pi", cliCs);
 			}
 		}
 		if (msg.type === "prompt") {
@@ -562,6 +580,13 @@ export class MultiEngineBroker {
 			const cs = await this.ensureAttached("pi");
 			this.emitAllMergedSessionRows();
 			return withService("pi", cs);
+		}
+		if (msg.type === "reask_from_tool" && msg.conversationId) {
+			const owner = this.convEngineMap.get(msg.conversationId);
+			if (owner && owner !== this.activeEngine) {
+				const cs = await this.ensureAttached(owner);
+				return withService(owner, cs);
+			}
 		}
 		if (msg.type === "switch_conversation") {
 			if (this.nativeCliConvIds.has(msg.id)) {
