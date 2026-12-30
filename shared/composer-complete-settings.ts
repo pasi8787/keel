@@ -6,11 +6,15 @@ export const DEFAULT_COMPOSER_COMPLETE_PROMPT = [
 	"3. 保持简洁自然，通常 1~2 句话即可；如果无法合理续写，输出空字符串。",
 ].join("\n");
 
+export const MAX_COMPOSER_COMPLETE_INPUT_LENGTH = 8_192;
 export const MAX_COMPOSER_COMPLETE_PROMPT_LENGTH = 16_384;
 export const MAX_COMPOSER_COMPLETE_REFERENCE_LENGTH = 16_384;
 export const DEFAULT_COMPOSER_COMPLETE_MIN_CHARS = 2;
 export const MIN_COMPOSER_COMPLETE_MIN_CHARS = 0;
 export const MAX_COMPOSER_COMPLETE_MIN_CHARS = 20;
+export const DEFAULT_PASTE_LONG_TEXT_THRESHOLD = 4_000;
+export const MIN_PASTE_LONG_TEXT_THRESHOLD = 0;
+export const MAX_PASTE_LONG_TEXT_THRESHOLD = 100_000;
 
 export type ComposerCompleteContextScope = "off" | "recent" | "last_assistant";
 
@@ -25,6 +29,7 @@ export interface ComposerCompleteSettings {
 	composerCompleteReference: string;
 	composerCompleteContextScope: ComposerCompleteContextScope;
 	composerCompleteWorkspaceContext: boolean;
+	pasteLongTextThreshold: number;
 }
 
 export function isComposerCompleteModel(value: unknown): value is string {
@@ -42,6 +47,11 @@ export function normalizeComposerCompleteSettings(
 		typeof rawMinChars === "number" && Number.isFinite(rawMinChars)
 			? Math.min(MAX_COMPOSER_COMPLETE_MIN_CHARS, Math.max(MIN_COMPOSER_COMPLETE_MIN_CHARS, Math.round(rawMinChars)))
 			: DEFAULT_COMPOSER_COMPLETE_MIN_CHARS;
+	const rawPasteThreshold = value.pasteLongTextThreshold;
+	const pasteLongTextThreshold =
+		typeof rawPasteThreshold === "number" && Number.isFinite(rawPasteThreshold)
+			? Math.min(MAX_PASTE_LONG_TEXT_THRESHOLD, Math.max(MIN_PASTE_LONG_TEXT_THRESHOLD, Math.round(rawPasteThreshold)))
+			: DEFAULT_PASTE_LONG_TEXT_THRESHOLD;
 	return {
 		composerCompleteEnabled: typeof value.composerCompleteEnabled === "boolean" ? value.composerCompleteEnabled : true,
 		composerCompleteModel: isComposerCompleteModel(model) ? model : null,
@@ -59,6 +69,7 @@ export function normalizeComposerCompleteSettings(
 			: "recent",
 		composerCompleteWorkspaceContext:
 			typeof value.composerCompleteWorkspaceContext === "boolean" ? value.composerCompleteWorkspaceContext : true,
+		pasteLongTextThreshold,
 	};
 }
 

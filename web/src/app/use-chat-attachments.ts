@@ -296,7 +296,7 @@ export function useChatAttachments({
 					r.onabort = () => rej(new Error("read aborted"));
 					r.readAsDataURL(f);
 				});
-				base64 = dataUrl.replace(/^data:[^;]*;base64,/, "");
+				base64 = dataUrl.replace(/^data:[^,]*;base64,/, "");
 			} catch {
 				pushNotice("error", t("fileLoadFailed", { name: f.name }));
 				return;

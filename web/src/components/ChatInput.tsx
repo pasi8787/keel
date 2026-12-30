@@ -107,6 +107,7 @@ export const ChatInput = memo(function ChatInput({
 	composerCompleteEnabled = true,
 	composerCompleteMinChars = 2,
 	composerCompleteAutoContinue = false,
+	pasteLongTextThreshold = 4000,
 	recallDrafts,
 	composerLeading,
 	composerActions,
@@ -540,11 +541,29 @@ export const ChatInput = memo(function ChatInput({
 		if (others.length > 0) onAddLocalFiles(others);
 	};
 
+	const pasteSeqRef = useRef(0);
+	const convertTextToTxtAttachment = (content: string) => {
+		pasteSeqRef.current += 1;
+		const name = `pasted-text-${pasteSeqRef.current}.txt`;
+		const file = new File([content], name, { type: "text/plain;charset=utf-8" });
+		onAddLocalFiles([file]);
+	};
+
 	const onPaste = (e: React.ClipboardEvent<HTMLTextAreaElement>) => {
 		const files = collectClipboardFiles(e.clipboardData?.items, e.clipboardData?.files);
-		if (files.length === 0) return;
-		e.preventDefault();
-		handleFiles(files);
+		if (files.length > 0) {
+			e.preventDefault();
+			handleFiles(files);
+			return;
+		}
+		if (pasteLongTextThreshold > 0) {
+			const pastedText = e.clipboardData?.getData("text/plain") ?? "";
+			if (pastedText.length > pasteLongTextThreshold) {
+				e.preventDefault();
+				convertTextToTxtAttachment(pastedText);
+				onNotice("info", t("pasteLongTextConverted", { count: pastedText.length }));
+			}
+		}
 	};
 
 	const currentModelNoVision = (): string | null => {
@@ -1284,7 +1303,26 @@ export const ChatInput = memo(function ChatInput({
 							{composerGroups.center.length > 0 && (
 								<div className="composer-tools-center">{composerGroups.center.map(renderComposerEntry)}</div>
 							)}
-							<div className="composer-tools-right">{composerGroups.end.map(renderComposerEntry)}</div>
+							<div className="composer-tools-right">
+								{pasteLongTextThreshold > 0 && text.length >= Math.min(pasteLongTextThreshold, 1000) && (
+									<button
+										type="button"
+										className="btn"
+										title={t("convertDraftToTxtTip")}
+										disabled={!connected}
+										onClick={() => {
+											convertTextToTxtAttachment(text);
+											setText("");
+											noteComposerEdit("");
+											onNotice("info", t("pasteLongTextConverted", { count: text.length }));
+											requestAnimationFrame(() => taRef.current?.focus());
+										}}
+									>
+										{t("convertDraftToTxt")}
+									</button>
+								)}
+								{composerGroups.end.map(renderComposerEntry)}
+							</div>
 						</>
 					) : (
 						<>
@@ -1338,6 +1376,23 @@ export const ChatInput = memo(function ChatInput({
 								<div className="composer-tools-center">{pluginActions.center.map(renderPluginAction)}</div>
 							)}
 							<div className="composer-tools-right">
+								{pasteLongTextThreshold > 0 && text.length >= Math.min(pasteLongTextThreshold, 1000) && (
+									<button
+										type="button"
+										className="btn"
+										title={t("convertDraftToTxtTip")}
+										disabled={!connected}
+										onClick={() => {
+											convertTextToTxtAttachment(text);
+											setText("");
+											noteComposerEdit("");
+											onNotice("info", t("pasteLongTextConverted", { count: text.length }));
+											requestAnimationFrame(() => taRef.current?.focus());
+										}}
+									>
+										{t("convertDraftToTxt")}
+									</button>
+								)}
 								{pluginActions.end.map(renderPluginAction)}
 								{renderActions()}
 							</div>

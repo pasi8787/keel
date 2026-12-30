@@ -7,8 +7,11 @@ import type { UiSettingsState } from "../../types";
 import {
 	DEFAULT_COMPOSER_COMPLETE_MIN_CHARS,
 	DEFAULT_COMPOSER_COMPLETE_PROMPT,
+	DEFAULT_PASTE_LONG_TEXT_THRESHOLD,
 	MAX_COMPOSER_COMPLETE_MIN_CHARS,
+	MAX_PASTE_LONG_TEXT_THRESHOLD,
 	MIN_COMPOSER_COMPLETE_MIN_CHARS,
+	MIN_PASTE_LONG_TEXT_THRESHOLD,
 } from "../../../../shared/composer-complete-settings";
 import { PromptHistoryTab } from "./PromptHistoryTab";
 import { RecapSettings } from "../RecapSettings";
@@ -27,6 +30,7 @@ type QuickSettingsSlice = Pick<
 	| "composerCompleteReference"
 	| "composerCompleteContextScope"
 	| "composerCompleteWorkspaceContext"
+	| "pasteLongTextThreshold"
 	| "subagentModels"
 >;
 
@@ -469,6 +473,34 @@ export function QuickTab({
 										Math.max(MIN_COMPOSER_COMPLETE_MIN_CHARS, Math.round(n)),
 									);
 									onPatch({ composerCompleteMinChars: clamped });
+								}}
+							/>
+						</div>
+					</div>
+
+					<div className="prompt-d-item">
+						<div className="prompt-d-row" style={{ cursor: "default" }}>
+							<span className="prompt-d-main">
+								<span className="prompt-d-name">{t("pasteLongTextThreshold")}</span>
+								<span className="prompt-d-desc">{t("pasteLongTextThresholdDesc")}</span>
+							</span>
+							<input
+								type="number"
+								className="prompt-d-tpl-input"
+								style={{ flex: "none", width: 84, textAlign: "center" }}
+								aria-label={t("pasteLongTextThreshold")}
+								min={MIN_PASTE_LONG_TEXT_THRESHOLD}
+								max={MAX_PASTE_LONG_TEXT_THRESHOLD}
+								step={500}
+								value={settings.pasteLongTextThreshold ?? DEFAULT_PASTE_LONG_TEXT_THRESHOLD}
+								onChange={(e) => {
+									const n = Number(e.target.value);
+									if (!Number.isFinite(n)) return;
+									const clamped = Math.min(
+										MAX_PASTE_LONG_TEXT_THRESHOLD,
+										Math.max(MIN_PASTE_LONG_TEXT_THRESHOLD, Math.round(n)),
+									);
+									onPatch({ pasteLongTextThreshold: clamped });
 								}}
 							/>
 						</div>

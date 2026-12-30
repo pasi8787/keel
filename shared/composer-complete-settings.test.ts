@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
 	DEFAULT_COMPOSER_COMPLETE_MIN_CHARS,
 	DEFAULT_COMPOSER_COMPLETE_PROMPT,
+	DEFAULT_PASTE_LONG_TEXT_THRESHOLD,
 	MAX_COMPOSER_COMPLETE_MIN_CHARS,
 	MAX_COMPOSER_COMPLETE_PROMPT_LENGTH,
 	isComposerCompleteModel,
@@ -29,6 +30,7 @@ describe("composer-complete-settings", () => {
 			composerCompleteReference: "",
 			composerCompleteContextScope: "recent",
 			composerCompleteWorkspaceContext: true,
+			pasteLongTextThreshold: DEFAULT_PASTE_LONG_TEXT_THRESHOLD,
 		});
 	});
 

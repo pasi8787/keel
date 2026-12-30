@@ -58,10 +58,9 @@ export class PlanStore {
 
 	private remember(conversationId: string, sessionId: string | undefined, plan: PlanState): PlanState {
 		this.byConversation.set(conversationId, plan);
-		if (sessionId) {
-			this.bySession.set(sessionId, plan);
-			this.save();
-		}
+		const key = sessionId ?? conversationId;
+		this.bySession.set(key, plan);
+		this.save();
 		return plan;
 	}
 

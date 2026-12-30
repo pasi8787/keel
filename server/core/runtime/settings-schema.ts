@@ -2,6 +2,7 @@ import type { NativeCliInheritModel } from "../../../shared/engine-catalog.js";
 import {
 	DEFAULT_COMPOSER_COMPLETE_MIN_CHARS,
 	DEFAULT_COMPOSER_COMPLETE_PROMPT,
+	DEFAULT_PASTE_LONG_TEXT_THRESHOLD,
 	type ComposerCompleteSettings,
 } from "../../../shared/composer-complete-settings.js";
 import type { QuickAskSettings } from "./quick-ask-settings.js";
@@ -108,6 +109,7 @@ export interface ClientSettings {
 	composerCompleteReference: ComposerCompleteSettings["composerCompleteReference"];
 	composerCompleteContextScope: ComposerCompleteSettings["composerCompleteContextScope"];
 	composerCompleteWorkspaceContext: ComposerCompleteSettings["composerCompleteWorkspaceContext"];
+	pasteLongTextThreshold: ComposerCompleteSettings["pasteLongTextThreshold"];
 	planModePromptMode: PromptMode;
 	planModePrompt: string;
 	reviewPrompt: string;
@@ -390,6 +392,7 @@ export const DEFAULT_DARK_MINIMAL_SETTINGS: ClientSettings = Object.freeze({
 	composerCompleteReference: "",
 	composerCompleteContextScope: "recent",
 	composerCompleteWorkspaceContext: true,
+	pasteLongTextThreshold: DEFAULT_PASTE_LONG_TEXT_THRESHOLD,
 	planModePromptMode: "append",
 	planModePrompt: "",
 	subagentDefaultModel: null,

@@ -37,12 +37,12 @@ function projectOf(transcript: SessionTranscript, startSeq: number): ProjectionR
 	for (const entry of transcript.entries) {
 		for (const message of entry.messages) {
 			const ui = serializeMessage(message, seq);
+			seq += 1;
 			if (!ui) {
 				skippedLines += 1;
 				continue;
 			}
 			messages.push(ui);
-			seq += 1;
 		}
 	}
 	return { projection: { messages }, leafId: transcript.leafId, skippedLines };

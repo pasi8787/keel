@@ -19,6 +19,8 @@ import { Markdown } from "./Markdown";
 
 interface PlanBoardProps {
 	plan: PlanState | null | undefined;
+	conversationId?: string;
+	readOnly?: boolean;
 }
 
 const NEXT_STATUS: Record<PlanStepStatus, PlanStepStatus> = {
@@ -41,7 +43,7 @@ function statusIcon(status: PlanStepStatus) {
 	}
 }
 
-export function PlanBoard({ plan }: PlanBoardProps) {
+export function PlanBoard({ plan, conversationId, readOnly = false }: PlanBoardProps) {
 	const t = useT();
 	const [collapsed, setCollapsed] = useState(false);
 	const [editingId, setEditingId] = useState<string | null>(null);
@@ -77,6 +79,7 @@ export function PlanBoard({ plan }: PlanBoardProps) {
 	};
 
 	const startEdit = (step: PlanStep) => {
+		if (readOnly) return;
 		setEditingId(step.id);
 		setEditContent(step.content);
 	};
@@ -87,20 +90,28 @@ export function PlanBoard({ plan }: PlanBoardProps) {
 	};
 
 	const saveEdit = (stepId: string) => {
+		if (readOnly) return;
 		const trimmed = editContent.trim();
 		if (!trimmed) return;
 		appSend({
 			type: "plan_step_update",
 			stepId,
 			patch: { content: trimmed },
+			...(conversationId ? { conversationId } : {}),
 		});
 		setEditingId(null);
 	};
 
 	const handleCycleStatus = (stepId: string) => {
+		if (readOnly) return;
 		const target = steps.find((s) => s.id === stepId);
 		if (!target) return;
-		appSend({ type: "plan_step_update", stepId, patch: { status: NEXT_STATUS[target.status] } });
+		appSend({
+			type: "plan_step_update",
+			stepId,
+			patch: { status: NEXT_STATUS[target.status] },
+			...(conversationId ? { conversationId } : {}),
+		});
 	};
 
 	return (
@@ -215,8 +226,13 @@ export function PlanBoard({ plan }: PlanBoardProps) {
 										<button
 											type="button"
 											className={`plan-board-status status-${step.status}`}
-											title={`${statusLabel(step.status)} · ${t("planBoardToggleStatusTip")}`}
+											title={
+												readOnly
+													? statusLabel(step.status)
+													: `${statusLabel(step.status)} · ${t("planBoardToggleStatusTip")}`
+											}
 											aria-label={statusLabel(step.status)}
+											disabled={readOnly}
 											onClick={() => handleCycleStatus(step.id)}
 										>
 											{statusIcon(step.status)}
@@ -227,24 +243,32 @@ export function PlanBoard({ plan }: PlanBoardProps) {
 											<span className="plan-board-row-text">{step.content}</span>
 										</div>
 
-										<div className="plan-board-row-actions">
-											<button
-												type="button"
-												className="plan-board-iconbtn"
-												title={t("planBoardEditStep")}
-												onClick={() => startEdit(step)}
-											>
-												<FiEdit2 size={12} />
-											</button>
-											<button
-												type="button"
-												className="plan-board-iconbtn"
-												title={t("planBoardDeleteStep")}
-												onClick={() => appSend({ type: "plan_step_delete", stepId: step.id })}
-											>
-												<FiTrash2 size={12} />
-											</button>
-										</div>
+										{!readOnly && (
+											<div className="plan-board-row-actions">
+												<button
+													type="button"
+													className="plan-board-iconbtn"
+													title={t("planBoardEditStep")}
+													onClick={() => startEdit(step)}
+												>
+													<FiEdit2 size={12} />
+												</button>
+												<button
+													type="button"
+													className="plan-board-iconbtn"
+													title={t("planBoardDeleteStep")}
+													onClick={() =>
+														appSend({
+															type: "plan_step_delete",
+															stepId: step.id,
+															...(conversationId ? { conversationId } : {}),
+														})
+													}
+												>
+													<FiTrash2 size={12} />
+												</button>
+											</div>
+										)}
 										{idx === 0 && (
 											<button
 												type="button"

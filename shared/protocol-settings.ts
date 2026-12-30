@@ -327,6 +327,7 @@ export interface UiSettingsState {
 	composerCompleteReference: string;
 	composerCompleteContextScope: "off" | "recent" | "last_assistant";
 	composerCompleteWorkspaceContext: boolean;
+	pasteLongTextThreshold: number;
 	quickAskConversationScope: "recent" | "full";
 	quickAskFolderScope: "listing" | "content";
 	planModePromptMode: "append" | "replace";

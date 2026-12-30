@@ -2,12 +2,13 @@ import type { Express, Request, Response } from "express";
 import type { ModelRuntime } from "@earendil-works/pi-coding-agent";
 import { modelSessionId } from "./model-session.js";
 import {
+	MAX_COMPOSER_COMPLETE_INPUT_LENGTH,
 	isComposerCompleteModel,
 	normalizeComposerCompleteSettings,
 	type ComposerCompleteSettings,
 } from "./composer-complete-settings.js";
 
-export const MAX_COMPOSER_COMPLETE_INPUT_LENGTH = 8_192;
+export { MAX_COMPOSER_COMPLETE_INPUT_LENGTH };
 export const MAX_COMPOSER_COMPLETE_MESSAGES = 12;
 export const MAX_COMPOSER_COMPLETE_CONTEXT_CHARS = 6_000;
 export const COMPOSER_COMPLETE_TIMEOUT_MS = 15_000;

@@ -64,14 +64,22 @@ export function dispatchSharedConversationMessage(
 				);
 				return true;
 			}
+			const isSlash = text.trim().startsWith("/") && !(msg.attachments && msg.attachments.length > 0);
 			void submit
 				.call(handlers, conv.id, {
 					text,
 					...(msg.attachments?.length ? { attachments: msg.attachments } : {}),
 					queue: msg.queue === true,
 					...(msg.clientId ? { clientId: msg.clientId } : {}),
-
 					controllerId: viewerId,
+					...(isSlash
+						? {
+								shared: true,
+								emit: (frame) => {
+									deps.sharedViewers.sendFrame(viewerId, frame);
+								},
+							}
+						: {}),
 				})
 				.catch((error) => {
 					notice(deps, viewerId, "error", `发送失败：${errorText(error)}`, `Failed to send: ${errorText(error)}`);
@@ -171,6 +179,44 @@ export function dispatchSharedConversationMessage(
 		case "set_delegate_mode": {
 			if (viewer.readOnly) return rejectReadOnly();
 			void owner.handlers().setDelegateMode?.(msg.enabled, conv.id);
+			return true;
+		}
+		case "plan_update":
+		case "plan_step_update":
+		case "plan_step_delete":
+		case "plan_step_add": {
+			if (viewer.readOnly) return rejectReadOnly();
+			const requested = typeof msg.conversationId === "string" ? msg.conversationId.trim() : "";
+			if (requested) {
+				const resolved = resolveConversationByRowId(
+					owner.registry,
+					requested,
+					(id) => owner.options.sessions?.get(id)?.sessionId,
+				);
+				if (!resolved || resolved.id !== conv.id) {
+					notice(
+						deps,
+						viewerId,
+						"warning",
+						"任务看板操作目标与当前共享会话不匹配，已拒绝操作",
+						"Plan board target does not match the shared conversation; refused.",
+					);
+					return true;
+				}
+			}
+			const handlers = owner.handlers();
+			if (msg.type === "plan_update") {
+				handlers.updatePlan?.(msg.steps, msg.activeStepId, conv.id);
+			} else if (msg.type === "plan_step_update") {
+				handlers.updatePlanStep?.(msg.stepId, msg.patch, conv.id);
+			} else if (msg.type === "plan_step_delete") {
+				handlers.deletePlanStep?.(msg.stepId, conv.id);
+			} else {
+				handlers.addPlanStep?.(msg.step, msg.afterStepId, conv.id);
+			}
+			const nextPlan = owner.snapshotStateFor(conv.id)?.plan ?? null;
+			deps.sharedViewers.sendFrame(viewerId, { type: "plan_updated", conversationId: conv.id, plan: nextPlan });
+			deps.sharedViewers.refreshViewer(viewerId, deps.runtimes);
 			return true;
 		}
 		case "set_approval_policy": {

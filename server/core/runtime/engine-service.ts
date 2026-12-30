@@ -79,6 +79,8 @@ export interface DispatchSession {
 			queue?: boolean;
 			clientId?: string;
 			controllerId?: string;
+			shared?: boolean;
+			emit?: (msg: ServerMessage) => void;
 		},
 	): Promise<void | TurnSubmitVerdict>;
 	removeQueued(kind: "steer" | "followUp", text: string, index?: number, id?: string): void;
@@ -367,6 +369,7 @@ export interface DispatchSession {
 		composerCompleteReference?: string;
 		composerCompleteContextScope?: import("../../../shared/composer-complete-settings.js").ComposerCompleteContextScope;
 		composerCompleteWorkspaceContext?: boolean;
+		pasteLongTextThreshold?: number;
 		quickAskFolderScope?: import("./quick-ask-settings.js").QuickAskSettings["quickAskFolderScope"];
 		reviewPrompt?: string;
 		reviewDisabledSkills?: string[];

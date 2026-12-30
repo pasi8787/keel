@@ -73,6 +73,7 @@ export interface ChatInputProps {
 	composerCompleteEnabled?: boolean;
 	composerCompleteMinChars?: number;
 	composerCompleteAutoContinue?: boolean;
+	pasteLongTextThreshold?: number;
 	dshPermCurrent?: string | null;
 	claudePermCurrent?: string | null;
 	claudePermModes?: string[];

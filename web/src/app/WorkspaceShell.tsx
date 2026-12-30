@@ -1186,6 +1186,8 @@ export function WorkspaceShell({
 															? null
 															: chat.state?.plan
 													}
+													conversationId={chat.state?.conversationId ?? activeConvId ?? undefined}
+													readOnly={sharedReadOnly}
 												/>
 												{sharedReadOnly ? (
 													<div className="sound-hint" role="status">
@@ -1250,6 +1252,7 @@ export function WorkspaceShell({
 														composerCompleteEnabled={chat.settings?.composerCompleteEnabled ?? true}
 														composerCompleteMinChars={chat.settings?.composerCompleteMinChars ?? 2}
 														composerCompleteAutoContinue={chat.settings?.composerCompleteAutoContinue ?? false}
+														pasteLongTextThreshold={chat.settings?.pasteLongTextThreshold ?? 4000}
 														quickPhrasesEnabled={
 															zenMode
 																? false

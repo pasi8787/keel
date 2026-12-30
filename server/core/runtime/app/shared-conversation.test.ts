@@ -204,6 +204,57 @@ describe("dispatchSharedConversationMessage：观众输入路由回宿主对话"
 		expect(h.viewerFrames.some((frame) => frame.type === "notice")).toBe(false);
 	});
 
+	it("共享视图发送 /reload 携带 shared 与 emit 回调，使重载与通知落在目标会话和查看端（#1283）", () => {
+		const h = makeHarness();
+		h.openViewer("browser-1");
+		h.viewerFrames.length = 0;
+		dispatchSharedConversationMessage({ sharedViewers: h.registry, runtimes: h.runtimes }, "browser-1", {
+			type: "prompt",
+			text: "/reload",
+		});
+		expect(h.handlers.submitPromptToConversation).toHaveBeenCalledTimes(1);
+		const [, req] = h.handlers.submitPromptToConversation.mock.calls[0] as unknown as [
+			string,
+			{ text: string; shared?: boolean; emit?: (f: unknown) => void },
+		];
+		expect(req.text).toBe("/reload");
+		expect(req.shared).toBe(true);
+		expect(typeof req.emit).toBe("function");
+		req.emit?.({ type: "notice", level: "info", text: "已重新加载" });
+		expect(h.viewerFrames.at(-1)).toMatchObject({ type: "notice", level: "info", text: "已重新加载" });
+	});
+
+	it("共享视图发送 plan_step_delete 等任务看板操作时路由到宿主共享会话并回推 plan_updated（#1284）", () => {
+		const h = makeHarness();
+		const deletePlanStep = vi.fn();
+		const updatePlanStep = vi.fn();
+		(h.handlers as any).deletePlanStep = deletePlanStep;
+		(h.handlers as any).updatePlanStep = updatePlanStep;
+		h.openViewer("browser-1");
+		h.viewerFrames.length = 0;
+
+		dispatchSharedConversationMessage({ sharedViewers: h.registry, runtimes: h.runtimes }, "browser-1", {
+			type: "plan_step_delete",
+			stepId: "last",
+			conversationId: "c-1",
+		});
+		expect(deletePlanStep).toHaveBeenCalledWith("last", "c-1");
+		expect(
+			h.viewerFrames.some(
+				(f) => f.type === "plan_updated" && (f as { conversationId?: string }).conversationId === "c-1",
+			),
+		).toBe(true);
+
+		dispatchSharedConversationMessage({ sharedViewers: h.registry, runtimes: h.runtimes }, "browser-1", {
+			type: "plan_step_update",
+			stepId: "one",
+			patch: { status: "done" },
+			conversationId: "other-conv",
+		});
+		expect(updatePlanStep).not.toHaveBeenCalled();
+		expect(h.viewerFrames.at(-1)).toMatchObject({ type: "notice", level: "warning" });
+	});
+
 	it("set_model / set_thinking 改成目标对话级（不写宿主项目记忆）", () => {
 		const h = makeHarness();
 		h.openViewer("browser-1");

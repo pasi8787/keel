@@ -228,6 +228,14 @@ export const SETTINGS_INDEX: SettingIndexEntry[] = [
 		keywords: ["autocomplete"],
 	},
 	{
+		id: "pasteLongTextThreshold",
+		tab: "quick",
+		groupKey: "interaction",
+		labelKey: "pasteLongTextThreshold",
+		descKey: "pasteLongTextThresholdDesc",
+		keywords: ["paste", "txt", "attachment"],
+	},
+	{
 		id: "quickAsk",
 		tab: "quick-ask",
 		groupKey: "interaction",

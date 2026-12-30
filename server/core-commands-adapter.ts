@@ -32,9 +32,10 @@ export function createCoreSlashCommands(sinks: SlashCommandSinks): SlashCommands
 			refreshSessions: async () => {},
 		});
 
-	const execService = (actions: SlashCommandActions): SlashCommandsService =>
-		new SlashCommandsService({
-			emit: (msg) => sinks.emit(msg),
+	const execService = (actions: SlashCommandActions): SlashCommandsService => {
+		const emit = actions.emit ?? ((msg) => sinks.emit(msg));
+		return new SlashCommandsService({
+			emit,
 			cwd: () => sinks.cwd(),
 			getSession: () => session() as AgentSession,
 			...(sinks.pluginCommands ? { pluginCommands: () => [...pluginDefs()] as PluginCommandDef[] } : {}),
@@ -61,15 +62,16 @@ export function createCoreSlashCommands(sinks: SlashCommandSinks): SlashCommands
 				return true;
 			},
 			execPluginCommand: async (name, args) => {
+				if (actions.allowPluginCommands === false) return false;
 				const def = pluginCommandOf(pluginDefs(), name);
 				if (!def) return false;
 				try {
 					const result = await def.run(args, { clientId: actions.clientId });
 					if (typeof result === "string" && result.trim()) {
-						sinks.emit({ type: "notice", level: "info", text: result, textEn: result });
+						emit({ type: "notice", level: "info", text: result, textEn: result });
 					}
 				} catch (err) {
-					sinks.emit({
+					emit({
 						type: "notice",
 						level: "error",
 						text: `插件命令 /${name} 执行失败：${(err as Error).message}`,
@@ -79,6 +81,7 @@ export function createCoreSlashCommands(sinks: SlashCommandSinks): SlashCommands
 				return true;
 			},
 		} as SlashHost);
+	};
 
 	return {
 		push: () => publishService().push(),

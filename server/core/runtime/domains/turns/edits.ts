@@ -292,8 +292,8 @@ export function createTurnsEditHandlers(options: TurnsEditDeps): TurnsEditHandle
 			if (!editor) {
 				notice(
 					"error",
-					"找不到要编辑的消息（可能已被压缩或不在当前分支）",
-					"Message to edit not found (may have been compacted or is on another branch)",
+					"会话编辑器尚未就绪，请稍候或重新打开会话后再编辑",
+					"Session editor is not ready yet; please wait or reopen the conversation before editing",
 				);
 				flush();
 				return Promise.resolve();

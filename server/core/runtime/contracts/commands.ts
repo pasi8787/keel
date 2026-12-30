@@ -2,6 +2,8 @@ export type SlashThinkingLevel = "off" | "minimal" | "low" | "medium" | "high" |
 
 export interface SlashCommandActions {
 	clientId: string;
+	emit?(msg: import("../../../../shared/protocol.js").ServerMessage): void;
+	allowPluginCommands?: boolean;
 
 	newChat(): Promise<boolean | void>;
 

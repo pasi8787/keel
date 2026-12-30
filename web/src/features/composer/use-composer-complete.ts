@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState, type RefObject } from "react";
+import { MAX_COMPOSER_COMPLETE_INPUT_LENGTH } from "../../../../shared/composer-complete-settings";
 import { requestJson } from "../../api-client";
 import type { UiMessage } from "../../types";
 
@@ -117,6 +118,10 @@ export function useComposerComplete({
 	useEffect(() => {
 		const isDeleting = text.length < prevTextRef.current.length;
 		prevTextRef.current = text;
+		if (text.length > MAX_COMPOSER_COMPLETE_INPUT_LENGTH) {
+			dismiss();
+			return;
+		}
 		const effectiveMinChars = Math.max(0, Math.round(minChars));
 		const hasEnoughInput = effectiveMinChars === 0 ? text.length > 0 : text.trim().length >= effectiveMinChars;
 		if (!enabled || !connected || menuOpen || composing || !hasEnoughInput || isDeleting) {

@@ -5,7 +5,7 @@ import { resolveWorkspaceSessionDir } from "../remote-workspace.js";
 import { applyConversationApprovalPolicy, createBlankChatOp, isConvBackgroundActive } from "./dispatch-blank-chat.js";
 import { CoreEngineNotReadyError } from "../contracts/core-engine-errors.js";
 import type { Conversation } from "../kernel/conversation/index.js";
-import type { PromptAttachment, SessionTreeFilter } from "../../../../shared/protocol.js";
+import type { PromptAttachment, ServerMessage, SessionTreeFilter } from "../../../../shared/protocol.js";
 import { createProviderHandlers } from "../domains/providers/index.js";
 import { createSettingsHandlers } from "../domains/settings/index.js";
 import { createCommandHandlers } from "../domains/commands/index.js";
@@ -478,6 +478,8 @@ export function createDispatchHandlers(runtime: DispatchRuntime): DispatchAssemb
 				queue?: boolean;
 				clientId?: string;
 				controllerId?: string;
+				shared?: boolean;
+				emit?: (msg: ServerMessage) => void;
 			},
 		) => {
 			const conv = runtime.registry.get(conversationId);
@@ -485,6 +487,8 @@ export function createDispatchHandlers(runtime: DispatchRuntime): DispatchAssemb
 			return promptEntry.submitTo(conv, req.text, req.attachments, req.queue, {
 				...(req.clientId ? { clientId: req.clientId } : {}),
 				...(req.controllerId ? { controllerId: req.controllerId } : {}),
+				...(req.shared ? { shared: req.shared } : {}),
+				...(req.emit ? { emit: req.emit } : {}),
 			});
 		},
 		resolveToolApproval: (id, decision, editedParams, reason, scope) =>

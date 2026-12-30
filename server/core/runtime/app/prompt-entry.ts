@@ -5,7 +5,7 @@ import type { TurnInput, TurnSubmitVerdict } from "../contracts/session.js";
 import type { Conversation, ConversationRegistry } from "../kernel/conversation/index.js";
 import type { TransportPort } from "../contracts/ports.js";
 import type { WorkspacePort } from "../contracts/files.js";
-import type { PromptAttachment } from "../../../../shared/protocol.js";
+import type { PromptAttachment, ServerMessage } from "../../../../shared/protocol.js";
 import type { ClientSettings } from "../settings-schema.js";
 import type { SnapshotPublisher } from "../domains/snapshots/index.js";
 import { prepareUserTurn, type PreparedUserTurn } from "../domains/turns/index.js";
@@ -70,7 +70,7 @@ export interface PromptEntry {
 		text: string,
 		attachments?: readonly PromptAttachment[],
 		queue?: boolean,
-		opts?: { clientId?: string; controllerId?: string },
+		opts?: { clientId?: string; controllerId?: string; shared?: boolean; emit?: (msg: ServerMessage) => void },
 	): Promise<TurnSubmitVerdict>;
 
 	startNewChat(botId?: string, allowReuse?: boolean, botName?: string, ephemeral?: boolean): Conversation | undefined;
@@ -204,11 +204,14 @@ export function createPromptEntry(deps: PromptEntryDeps): PromptEntry {
 		text: string,
 		attachments?: readonly PromptAttachment[],
 		queue?: boolean,
-		opts?: { clientId?: string; controllerId?: string },
+		opts?: { clientId?: string; controllerId?: string; shared?: boolean; emit?: (msg: ServerMessage) => void },
 	): Promise<TurnSubmitVerdict> {
 		if (deps.isDisposed()) return { ok: false, error: "core: client runtime is disposed" };
 		if (conv.meta.readOnly) {
 			throw new Error("本会话为只读会话（仅供查看），不能继续发送消息");
+		}
+		if ((!attachments || attachments.length === 0) && (await execSlash(text, conv, opts))) {
+			return { ok: true };
 		}
 		const prepared = await prepareTurn(text, attachments, conv);
 		deps.markPrompted?.(conv.id);
@@ -221,45 +224,81 @@ export function createPromptEntry(deps: PromptEntryDeps): PromptEntry {
 		return (await deps.feedTurn(turnInput, queue, conv)) ?? { ok: true };
 	}
 
-	async function execSlash(text: string): Promise<boolean> {
+	const SHARED_DISALLOWED_SLASH = new Set(["new", "cwd", "resume", "pi-web-ui:quit"]);
+
+	async function execSlash(
+		text: string,
+		targetConv?: Conversation,
+		opts?: { shared?: boolean; emit?: (msg: ServerMessage) => void },
+	): Promise<boolean> {
+		const isShared = Boolean(opts?.shared);
+		const emit = (msg: ServerMessage): void => {
+			if (opts?.emit) {
+				opts.emit(msg);
+				return;
+			}
+			if (!deps.transport.isClosed()) deps.transport.send(msg);
+		};
+		const trimmed = text.trim();
+		if (isShared && trimmed.startsWith("/")) {
+			const cmdName = trimmed.match(/^\/([^\s]*)/)?.[1] ?? "";
+			if (SHARED_DISALLOWED_SLASH.has(cmdName)) {
+				emit({
+					type: "notice",
+					level: "warning",
+					text: `共享视图暂不支持 /${cmdName} 命令`,
+					textEn: `/${cmdName} is not supported from a shared view`,
+				});
+				return true;
+			}
+		}
 		const slash = deps.slash?.();
 		if (!slash?.exec) return false;
+		const resolveTargetConv = (): Conversation | undefined =>
+			targetConv ?? (!isShared ? (deps.registry.activeConv() ?? deps.createConversation()) : undefined);
 		const actions: SlashCommandActions = {
 			clientId: deps.clientId,
+			...(opts?.emit ? { emit: opts.emit } : {}),
+			...(isShared ? { allowPluginCommands: false } : {}),
 			newChat: async () => {
-				if (deps.isDisposed()) return false;
+				if (isShared || deps.isDisposed()) return false;
 				return startNewChat() !== undefined;
 			},
 			prompt: async (next) => {
-				await submit(next);
+				if (targetConv) await submitTo(targetConv, next, undefined, undefined, opts);
+				else await submit(next);
 			},
 			setCwd: async (path) => {
+				if (isShared) return;
 				try {
 					await deps.workspace().setCwd(path);
 				} catch (error) {
 					const { text, textEn } = workspaceSwitchFailure(error);
-					notice("error", text, textEn);
+					emit({ type: "notice", level: "error", text, textEn });
 				}
 			},
 			setModel: (modelId) => deps.setModel(modelId),
 			setThinking: (level) => deps.setThinking(level),
 
 			reload: async () => {
-				const conv = deps.registry.activeConv() ?? deps.createConversation();
+				const conv = resolveTargetConv();
+				if (!conv) throw new Error("目标会话不存在");
 				const opened = deps.sessions ? await deps.sessions.ensure(conv) : undefined;
 				if (opened) await createSessionEditor(opened.session as unknown as EditSessionHost).reload();
 			},
 
 			compact: async (instructions) => {
-				const conv = deps.registry.activeConv() ?? deps.createConversation();
+				const conv = resolveTargetConv();
+				if (!conv) return;
 				const opened = deps.sessions ? await deps.sessions.ensure(conv) : undefined;
 				const session = opened?.session as { compact?: (i?: string) => Promise<unknown> | unknown } | undefined;
 				if (!session?.compact) {
-					notice(
-						"warning",
-						"当前引擎不支持手动上下文压缩",
-						"Current engine does not support manual context compaction",
-					);
+					emit({
+						type: "notice",
+						level: "warning",
+						text: "当前引擎不支持手动上下文压缩",
+						textEn: "Current engine does not support manual context compaction",
+					});
 					return;
 				}
 				markQueuedCompaction(conv, "manual");
@@ -267,14 +306,20 @@ export function createPromptEntry(deps: PromptEntryDeps): PromptEntry {
 				try {
 					const result = (await session.compact(instructions)) as { tokensBefore?: number } | undefined;
 					const before = typeof result?.tokensBefore === "number" ? result.tokensBefore : undefined;
-					notice(
-						"info",
-						before ? `已压缩上下文（压缩前 ${before} tokens）` : "已压缩上下文",
-						before ? `Context compacted (was ${before} tokens)` : "Context compacted",
-					);
+					emit({
+						type: "notice",
+						level: "info",
+						text: before ? `已压缩上下文（压缩前 ${before} tokens）` : "已压缩上下文",
+						textEn: before ? `Context compacted (was ${before} tokens)` : "Context compacted",
+					});
 				} catch (error) {
 					const message = error instanceof Error ? error.message : String(error);
-					notice("error", `上下文压缩失败：${message}`, `Context compaction failed: ${message}`);
+					emit({
+						type: "notice",
+						level: "error",
+						text: `上下文压缩失败：${message}`,
+						textEn: `Context compaction failed: ${message}`,
+					});
 				} finally {
 					conv.setCompaction(null);
 					deps.publisher.request();
@@ -285,7 +330,8 @@ export function createPromptEntry(deps: PromptEntryDeps): PromptEntry {
 			setPlanMode: (enabled) => deps.setPlanMode(enabled),
 			getPlanMode: () => deps.planModeOf(),
 			ensureSession: async () => {
-				const conv = deps.registry.activeConv() ?? deps.createConversation();
+				const conv = resolveTargetConv();
+				if (!conv) return undefined;
 				const opened = deps.sessions ? await deps.sessions.ensure(conv) : undefined;
 				return opened?.session;
 			},

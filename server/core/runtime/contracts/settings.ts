@@ -57,6 +57,7 @@ export interface SettingsPatchInput {
 	composerCompleteReference?: string;
 	composerCompleteContextScope?: "off" | "recent" | "last_assistant";
 	composerCompleteWorkspaceContext?: boolean;
+	pasteLongTextThreshold?: number;
 	reviewPrompt?: string;
 	reviewDisabledSkills?: string[];
 	[key: string]: unknown;

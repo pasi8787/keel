@@ -28,6 +28,7 @@ export const PRESET_EXCLUDED_KEYS = [
 	"composerCompleteReference",
 	"composerCompleteContextScope",
 	"composerCompleteWorkspaceContext",
+	"pasteLongTextThreshold",
 
 	"botDraftModel",
 	"botDraftThinking",

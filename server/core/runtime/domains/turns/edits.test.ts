@@ -95,6 +95,28 @@ describe("createTurnsEditHandlers.reaskFromTool", () => {
 		expect(reask).not.toHaveBeenCalled();
 		expect(send).toHaveBeenCalledWith(expect.objectContaining({ type: "notice", level: "error" }));
 	});
+
+	it("未取得编辑器时 editMessage 给出就绪诊断而非误报找不到消息（#1285）", async () => {
+		const send = vi.fn();
+		const reask = vi.fn(async (..._args: unknown[]) => {});
+		const handlers = createTurnsEditHandlers({
+			registry: { activeConv: () => conv, get: () => conv } as never,
+			transport: { isClosed: () => false, send } as never,
+			clock: { now: () => 1 } as never,
+			editorOf: () => undefined,
+			reask,
+			flushSnapshot: () => {},
+		});
+		await handlers.editMessage("u-101-1", "新提问", undefined, "c1");
+		expect(reask).not.toHaveBeenCalled();
+		expect(send).toHaveBeenCalledWith(
+			expect.objectContaining({
+				type: "notice",
+				level: "error",
+				text: expect.stringContaining("编辑器尚未就绪"),
+			}),
+		);
+	});
 });
 
 const conv = { id: "c1", phase: "idle", queues: { clear: vi.fn() } };
