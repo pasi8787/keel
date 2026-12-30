@@ -200,12 +200,22 @@ export function createWorkbench() {
 			function detailNav(item) {
 				return `<div class="detail-nav"><button type="button" class="back" data-action="back">${icon("back")}${esc(t("backToList"))}</button>${item ? `<a class="url" href="${esc(item.url)}" target="_blank" rel="noopener noreferrer">GitHub ${icon("external")}</a>` : ""}</div>`;
 			}
+			function detailHead(item) {
+				const pr = item.pr;
+				const stateClass = pr?.merged ? "merged" : item.state === "open" ? "open" : "closed";
+				return `<header class="detail-head">
+					<div class="head-top"><span class="state-pill ${stateClass}">${icon(item.kind)}${esc(stateLabel(item))}</span><span class="head-id">${esc(t(item.kind === "pr" ? "kindPr" : "kindIssue"))} #${item.number}</span><span class="head-repo">${esc(item.repo)}</span></div>
+					<h2>${esc(item.title)}</h2>
+					<div class="head-by"><span class="avatar" aria-hidden="true">${esc(item.author?.slice(0, 1).toUpperCase() || "?")}</span><span class="head-author">@${esc(item.author)}</span><time datetime="${esc(item.updatedAt)}">${esc(t("detailUpdated", { date: shortDate(item.updatedAt) }))}</time><span class="head-comments" aria-label="${esc(t("commentCountLabel", { count: item.commentCount }))}">${icon("comment")}${item.commentCount}</span></div>
+					${item.labels.length ? `<div class="labels">${item.labels.map((label) => `<span class="tag">${esc(label)}</span>`).join("")}</div>` : ""}
+					<div class="actions"><button type="button" data-action="process" class="primary">${icon("spark")}${esc(t("processWithAi"))}</button><button type="button" data-action="quote" class="quote" title="${esc(t("quoteToChat"))}" aria-label="${esc(t("quoteToChat"))}">${icon("quote")}</button><button type="button" data-action="state" class="state-action" ${pr?.merged ? "disabled" : ""}>${esc(t(item.state === "open" ? "closeItem" : "reopenItem"))}</button></div>
+				</header>`;
+			}
 			function renderDetail(item) {
 				const pr = item.pr;
-				detail.innerHTML = `${detailNav(item)}<div class="meta"><span class="tag state-tag${item.state === "open" ? "" : " closed"}">${icon(item.kind)}${stateLabel(item)}</span><span>${esc(t(item.kind === "pr" ? "kindPr" : "kindIssue"))} #${item.number}</span></div><h2>${esc(item.title)}</h2><div class="detail-author">${esc(item.repo)} · @${esc(item.author)} · ${esc(t("detailUpdated", { date: shortDate(item.updatedAt) }))}</div>
-					<div class="actions"><button type="button" data-action="process" class="primary">${icon("spark")}${esc(t("processWithAi"))}</button><button type="button" data-action="quote" class="quote" title="${esc(t("quoteToChat"))}" aria-label="${esc(t("quoteToChat"))}">${icon("quote")}</button><button type="button" data-action="state" class="state-action" ${pr?.merged ? "disabled" : ""}>${esc(t(item.state === "open" ? "closeItem" : "reopenItem"))}</button></div>
+				detail.innerHTML = `${detailNav(item)}${detailHead(item)}
 					${pr ? `<div class="summary"><div class="branches">${icon("pr")}<span>${esc(pr.head)}</span>${icon("arrow")}<span>${esc(pr.base)}</span>${pr.draft ? `<span class="tag">${esc(t("draftTag"))}</span>` : ""}</div><div>${esc(t("changedFiles", { count: pr.changedFiles }))} · <span class="diff-added">+${pr.additions}</span> / <span class="diff-deleted">−${pr.deletions}</span></div><div class="hint">${esc(t("mergeStatus", { state: pr.mergeableState ?? t("mergeComputing") }))} · ${esc(t("reviewStatus", { reviewers: pr.reviewers.join(", ") || t("noReviewers") }))}</div><div class="hint">${esc(t("prExternalHint"))}</div></div>` : ""}
-					${item.labels.length ? `<div class="labels">${item.labels.map((label) => `<span class="tag">${esc(label)}</span>`).join("")}</div>` : ""}<div class="content">${esc(item.body || t("noBody"))}</div><h3 class="section-title">${icon("comment")}${esc(t("discussion"))}<span class="count">${item.commentCount}</span></h3>
+					<div class="content">${esc(item.body || t("noBody"))}</div><h3 class="section-title">${icon("comment")}${esc(t("discussion"))}<span class="count">${item.commentCount}</span></h3>
 					${item.commentsTruncated ? `<p class="hint">${esc(t("commentsTruncated"))}</p>` : ""}${item.comments.map((comment) => `<div class="comment"><div class="comment-author"><span class="avatar" aria-hidden="true">${esc(comment.author?.slice(0, 1).toUpperCase() || "?")}</span><span>@${esc(comment.author)}</span><span class="hint">${esc(shortDate(comment.createdAt))}</span></div><div class="content">${esc(comment.body)}</div></div>`).join("") || `<div class="hint">${esc(t("noComments"))}</div>`}
 					<form class="comment-form"><label for="gh-comment">${esc(t("postComment"))}</label><textarea id="gh-comment" name="comment" maxlength="60000" placeholder="${esc(t("commentPlaceholder"))}">${esc(draftComments.get(key(item)) ?? "")}</textarea><div class="actions"><span class="comment-target">${esc(t("commentTarget", { number: item.number }))}</span><button type="submit" class="primary">${esc(t("publishComment"))} ${icon("arrow")}</button></div></form>`;
 				setMutationDisabled();
