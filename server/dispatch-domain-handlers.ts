@@ -8,6 +8,7 @@ import { normalizePathKey } from "./client-state.js";
 import { claimWorkspaceTarget, runWorkspaceCommand, workspaceTargetStale } from "./workspace-queue.js";
 import { prepareNativeCliPaste, type NativeCliPasteContext } from "./native-cli.js";
 import { pickSetSettingsPayload } from "./core/runtime/domains/settings/patch.js";
+import { probeEngineQuota } from "./universal/engine-quota.js";
 
 function unsupportedTreeView(
 	conversationId: string | undefined,
@@ -318,11 +319,51 @@ export function handlePresetAndDshMessage(msg: ClientMessage, cs: DispatchSessio
 	}
 }
 
-export function handleModelAndProviderMessage(msg: ClientMessage, cs: DispatchSession): boolean {
+export function handleModelAndProviderMessage(
+	msg: ClientMessage,
+	cs: DispatchSession,
+	send?: (msg: ServerMessage) => void,
+): boolean {
 	switch (msg.type) {
 		case "list_models":
 			void cs.listModels(msg.refresh);
 			return true;
+		case "list_cli_model_discovery":
+			if (cs.listCliModelDiscovery) {
+				void cs.listCliModelDiscovery(msg.refresh, msg.reqId);
+			} else {
+				send?.({
+					type: "cli_model_discovery",
+					engine: msg.engine ?? "pi",
+					state: {
+						engine: msg.engine ?? "pi",
+						status: "empty",
+						updatedAt: Date.now(),
+						models: [],
+						overrides: {},
+					},
+					...(msg.reqId !== undefined ? { reqId: msg.reqId } : {}),
+				});
+			}
+			return true;
+		case "set_cli_model_override":
+			if (cs.setCliModelOverride) {
+				void cs.setCliModelOverride(msg.modelId, msg.override, msg.reqId);
+			} else {
+				send?.({
+					type: "notice",
+					level: "warning",
+					text: "当前引擎不支持 CLI 模型覆盖",
+					textEn: "This engine does not support CLI model overrides",
+				});
+			}
+			return true;
+		case "get_engine_quota": {
+			const eng = msg.engine ?? "pi";
+			const quota = probeEngineQuota(eng);
+			send?.({ type: "engine_quota", engine: eng, quota });
+			return true;
+		}
 		case "set_model":
 			void cs.setModel(msg.modelId);
 			return true;

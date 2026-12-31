@@ -520,6 +520,19 @@ export function UniversalModelPicker({
 					<span className="dd-model-hover-id" title={hoveredRow.model.id}>
 						{bareModelId(hoveredRow.model.id)}
 					</span>
+					{hoveredRow.model.contextWindow ? (
+						<span className="dd-model-hover-ctx">
+							{hoveredRow.model.contextWindow >= 1000
+								? `${Math.round(hoveredRow.model.contextWindow / 1000)}k`
+								: hoveredRow.model.contextWindow}
+							{hoveredRow.model.contextWindowSource ? ` (${hoveredRow.model.contextWindowSource})` : ""}
+						</span>
+					) : hoveredRow.model.contextWindowSource === "unknown" ? (
+						<span className="dd-model-hover-ctx">{t("cliDiscoveryUnknown")}</span>
+					) : null}
+					{hoveredRow.model.discoverySource && (
+						<span className="dd-model-hover-src">{hoveredRow.model.discoverySource}</span>
+					)}
 					{hoveredRow.key && (
 						<span className={`dd-model-key ${hoveredRow.key.active ? "active" : ""}`}>
 							{hoveredRow.key.active ? "●" : "○"} {hoveredRow.key.name}

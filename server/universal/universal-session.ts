@@ -150,10 +150,12 @@ import {
 	applyUniversalModelToDrivers,
 	clearUniversalDefaultModel,
 	isUniversalModelCompatible,
+	listUniversalCliModelDiscovery,
 	listUniversalModels,
 	type ModelOpsHost,
 	pickUniversalFallbackModel,
 	pushUniversalDefaultModel,
+	setUniversalCliModelOverride,
 	setUniversalDefaultModel,
 	setUniversalModel,
 	setUniversalThinking,
@@ -1745,6 +1747,7 @@ export class UniversalSession implements DispatchSession {
 			cwd: () => this.cwd,
 			clientId: () => this.clientId,
 			agentDir: () => this.agentDir,
+			dataDir: () => this.dataDir,
 			stateStore: () => this.stateStore,
 			driver: () => this.driver,
 			conversationDrivers: () => this.conversationDrivers,
@@ -1786,6 +1789,18 @@ export class UniversalSession implements DispatchSession {
 
 	async listModels(refresh = false): Promise<void> {
 		await listUniversalModels(this.modelOpsHost(), refresh);
+	}
+
+	async listCliModelDiscovery(refresh = false, reqId?: number): Promise<void> {
+		await listUniversalCliModelDiscovery(this.modelOpsHost(), refresh, reqId);
+	}
+
+	async setCliModelOverride(
+		modelId: string,
+		override: import("../../shared/protocol.js").CliModelOverride | null,
+		reqId?: number,
+	): Promise<void> {
+		await setUniversalCliModelOverride(this.modelOpsHost(), modelId, override, reqId);
 	}
 
 	async setModel(modelId: string): Promise<void> {

@@ -8,6 +8,22 @@ export function reduceSettingsModels(state: ChatState, action: Action): ChatStat
 			return { ...state, models: action.models, modelsLoading: action.loading };
 		case "models_config":
 			return { ...state, modelsConfig: action.providers };
+		case "cli_model_discovery":
+			return {
+				...state,
+				cliModelDiscovery: {
+					...state.cliModelDiscovery,
+					[action.engine]: action.state,
+				},
+			};
+		case "engine_quota":
+			return {
+				...state,
+				engineQuota: {
+					...state.engineQuota,
+					[action.engine]: action.quota,
+				},
+			};
 		case "providers_status":
 			return { ...state, providers: action.providers };
 		case "provider_keys":

@@ -1,8 +1,9 @@
-import type { ModelInfo, ServerMessage } from "../../shared/protocol.js";
+import type { CliEngineDiscoveryState, CliModelOverride, ModelInfo, ServerMessage } from "../../shared/protocol.js";
 import { clampThinkingLevelToSupported, isThinkingLevel } from "../../shared/thinking-levels.js";
 import type { ClientStateStore } from "../client-state.js";
 import { toWireModel } from "../core/runtime/domains/models/catalog.js";
 import { getModelThinkingLevelFromSettings, saveModelThinkingLevelToSettings } from "../model-resolver.js";
+import { CliModelDiscoveryStore } from "./cli-model-discovery.js";
 import type { BaseAgentDriver } from "./driver-base.js";
 import { planModelFallback } from "./turn-plan.js";
 
@@ -20,6 +21,7 @@ export interface ModelOpsHost {
 	cwd(): string;
 	clientId(): string;
 	agentDir(): string;
+	dataDir?(): string;
 	stateStore(): ClientStateStore | undefined;
 	driver(): BaseAgentDriver;
 	conversationDrivers(): Map<string, BaseAgentDriver>;
@@ -192,4 +194,66 @@ export function clearUniversalDefaultModel(host: ModelOpsHost): void {
 	host.send({ type: "default_model", modelId: null });
 	host.notice("info", "🌍 已清除全局默认模型", "🌍 Global default model cleared");
 	host.flushSnapshot();
+}
+
+function discoveryStoreFor(host: ModelOpsHost): CliModelDiscoveryStore | undefined {
+	const dir = host.dataDir?.() || host.agentDir();
+	return dir ? new CliModelDiscoveryStore(dir) : undefined;
+}
+
+export async function listUniversalCliModelDiscovery(
+	host: ModelOpsHost,
+	refresh = false,
+	reqId?: number,
+): Promise<void> {
+	if (refresh || !host.modelsListed()) {
+		await listUniversalModels(host, refresh).catch(() => {});
+	}
+	const engine = host.engine();
+	const store = discoveryStoreFor(host);
+	const raw = store?.getState(engine);
+	const state: CliEngineDiscoveryState =
+		raw && (raw.models.length > 0 || raw.status !== "empty")
+			? raw
+			: {
+					engine,
+					status: host.modelsMap().size > 0 ? "ok" : "empty",
+					updatedAt: Date.now(),
+					models: Array.from(host.modelsMap().values()).map((m) => ({
+						id: m.id,
+						name: m.name,
+						provider: m.provider,
+						vision: m.vision,
+						...(typeof m.contextWindow === "number" && m.contextWindow > 0 ? { contextWindow: m.contextWindow } : {}),
+						contextWindowSource: m.contextWindowSource ?? "unknown",
+						discoverySource: "builtin",
+					})),
+					overrides: raw?.overrides ?? {},
+				};
+	host.send({
+		type: "cli_model_discovery",
+		engine,
+		state,
+		...(reqId !== undefined ? { reqId } : {}),
+	});
+}
+
+export async function setUniversalCliModelOverride(
+	host: ModelOpsHost,
+	modelId: string,
+	override: CliModelOverride | null,
+	reqId?: number,
+): Promise<void> {
+	const engine = host.engine();
+	const store = discoveryStoreFor(host);
+	if (!store) return;
+	const state = store.setOverride(engine, modelId, override);
+	await listUniversalModels(host, false).catch(() => {});
+	host.flushSnapshot();
+	host.send({
+		type: "cli_model_discovery",
+		engine,
+		state,
+		...(reqId !== undefined ? { reqId } : {}),
+	});
 }

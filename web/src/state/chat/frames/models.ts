@@ -36,6 +36,14 @@ export const modelsFrames: FrameHandlerMap = {
 		const { dispatch } = ctx;
 		dispatch({ type: "models_config", providers: msg.providers });
 	},
+	cli_model_discovery: (ctx, msg) => {
+		const { dispatch } = ctx;
+		dispatch({ type: "cli_model_discovery", engine: msg.engine, state: msg.state });
+	},
+	engine_quota: (ctx, msg) => {
+		const { dispatch } = ctx;
+		dispatch({ type: "engine_quota", engine: msg.engine, quota: msg.quota });
+	},
 	providers_status: (ctx, msg) => {
 		const { dispatch } = ctx;
 		dispatch({ type: "providers_status", providers: msg.providers });

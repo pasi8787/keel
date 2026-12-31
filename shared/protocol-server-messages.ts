@@ -11,10 +11,12 @@ import type {
 	CommandDef,
 	DshPermissionOption,
 	EngineStatus,
+	EngineQuotaSnapshot,
 	FileEntry,
 	FileSearchResult,
 	GoalStatus,
 	ModelInfo,
+	CliEngineDiscoveryState,
 	PlanState,
 	PluginPanelGroup,
 	PptxSlidePayload,
@@ -364,6 +366,8 @@ export type ServerMessage =
 	  }
 	| { type: "models"; models: ModelInfo[] }
 	| { type: "models_config"; providers: UiProviderConfig[] }
+	| { type: "cli_model_discovery"; engine: string; state: CliEngineDiscoveryState; reqId?: number }
+	| { type: "engine_quota"; engine: string; quota: EngineQuotaSnapshot }
 	| { type: "providers_status"; providers: ProviderStatus[] }
 	| { type: "provider_oauth_started"; flowId: string; provider: string }
 	| { type: "provider_oauth_flows"; flows: ProviderOAuthFlowState[] }

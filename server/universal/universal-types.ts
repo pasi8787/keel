@@ -79,6 +79,7 @@ export interface UniversalConversation {
 	subagentCancelable?: boolean;
 
 	subagentUnknown?: boolean;
+	subagentRequiresAction?: boolean;
 }
 
 export interface ActiveTurnState {

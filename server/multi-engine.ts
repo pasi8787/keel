@@ -500,6 +500,9 @@ export class MultiEngineBroker {
 		if ((msg.type === "open_session_command" || msg.type === "session_command") && msg.key.engine) {
 			effectiveEngine = msg.key.engine;
 		}
+		if ((msg.type === "list_cli_model_discovery" || msg.type === "set_cli_model_override") && msg.engine) {
+			effectiveEngine = msg.engine;
+		}
 		if (msg.type === "session_command" && msg.op === "delete") {
 			const running = this.options.sessionDirectory?.findRunningConversation(msg.key.id, effectiveEngine);
 			if (!running?.conv.isStreaming) {

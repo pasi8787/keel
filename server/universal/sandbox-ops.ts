@@ -15,11 +15,20 @@ export interface SandboxOpsHost {
 
 export async function createUniversalSandbox(
 	host: SandboxOpsHost,
-	_opts: { name?: string; sourcePath?: string; ephemeral?: boolean },
+	opts: { name?: string; sourcePath?: string; ephemeral?: boolean },
 ): Promise<void> {
 	try {
-		throw new Error(
-			`引擎 ${host.engine} 不支持受管沙盒执行，请使用 pi。 Engine "${host.engine}" does not support managed sandbox execution; use pi.`,
+		const created = await host.sandboxes().create({
+			name: opts.name,
+			sourcePath: opts.sourcePath,
+			ephemeral: opts.ephemeral,
+		});
+		if (created.sandbox.path) await host.setCwd(created.sandbox.path);
+		host.flushSnapshot();
+		host.notice(
+			"warning",
+			`🧪 已创建项目副本工作区「${created.sandbox.name}」（仅隔离项目文件改动，不提供 ${host.engine} 执行权限隔离）`,
+			`🧪 Created workspace copy "${created.sandbox.name}" (isolates project file changes only; does not restrict ${host.engine} execution permissions)`,
 		);
 	} catch (err) {
 		host.notice(

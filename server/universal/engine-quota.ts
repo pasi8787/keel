@@ -1,0 +1,135 @@
+import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
+import { homedir } from "node:os";
+import { join } from "node:path";
+import type { EngineQuotaPool, EngineQuotaSnapshot } from "../../shared/protocol.js";
+
+const STALE_AFTER_MS = 30 * 60 * 1000;
+
+function parseResetTimestamp(raw: unknown): number | undefined {
+	if (typeof raw === "number" && Number.isFinite(raw) && raw > 0) {
+		return raw < 1e12 ? raw * 1000 : raw;
+	}
+	if (typeof raw === "string" && raw.trim()) {
+		const ms = Date.parse(raw);
+		if (Number.isFinite(ms) && ms > 0) return ms;
+	}
+	return undefined;
+}
+
+function clampPercent(val: unknown): number | undefined {
+	if (typeof val !== "number" || !Number.isFinite(val)) return undefined;
+	return Math.max(0, Math.min(100, Math.round(val)));
+}
+
+function poolFromRateWindow(label: string, raw: unknown): EngineQuotaPool | undefined {
+	if (!raw || typeof raw !== "object") return undefined;
+	const rec = raw as Record<string, unknown>;
+	const used = clampPercent(rec.used_percent ?? rec.usedPercent);
+	const remaining =
+		clampPercent(rec.remaining_percent ?? rec.remainingPercent) ?? (used !== undefined ? 100 - used : undefined);
+	if (remaining === undefined) return undefined;
+	const windowMinutes = typeof rec.window_minutes === "number" ? rec.window_minutes : undefined;
+	const windowLabel =
+		typeof rec.windowLabel === "string"
+			? rec.windowLabel
+			: windowMinutes
+				? windowMinutes >= 60
+					? `${Math.round(windowMinutes / 60)}h`
+					: `${windowMinutes}m`
+				: undefined;
+	const resetAt = parseResetTimestamp(rec.resets_at ?? rec.reset_at ?? rec.resetAt);
+	return {
+		label,
+		remainingPercent: remaining,
+		...(windowLabel ? { windowLabel } : {}),
+		...(resetAt ? { resetAt } : {}),
+	};
+}
+
+/**
+ * 从 Codex 本地状态/会话缓存提取最近一次 rate_limits 快照（#1033）。
+ */
+export function parseCodexRateLimits(raw: unknown, updatedAt = Date.now()): EngineQuotaSnapshot | null {
+	if (!raw || typeof raw !== "object") return null;
+	const rec = raw as Record<string, unknown>;
+	const rateLimits = (rec.rate_limits ?? rec.rateLimits ?? rec) as Record<string, unknown>;
+	const primary = poolFromRateWindow("5h", rateLimits.primary);
+	const secondary = poolFromRateWindow("weekly", rateLimits.secondary);
+	const pools = [primary, secondary].filter((p): p is EngineQuotaPool => Boolean(p));
+	const creditsRec =
+		rateLimits.credits && typeof rateLimits.credits === "object"
+			? (rateLimits.credits as Record<string, unknown>)
+			: undefined;
+	const creditsBalance =
+		creditsRec && typeof creditsRec.balance === "number" && Number.isFinite(creditsRec.balance)
+			? creditsRec.balance
+			: undefined;
+	if (pools.length === 0 && creditsBalance === undefined) return null;
+	const stale = Date.now() - updatedAt > STALE_AFTER_MS;
+	return {
+		engine: "codex",
+		status: stale ? "stale" : "ok",
+		...(primary ? { primary } : pools[0] ? { primary: pools[0] } : {}),
+		...(pools.length > 0 ? { pools } : {}),
+		...(creditsBalance !== undefined ? { credits: { label: "Credits", remaining: creditsBalance } } : {}),
+		updatedAt,
+	};
+}
+
+function findLatestFile(dir: string, maxDepth: number): { path: string; mtimeMs: number } | null {
+	if (maxDepth < 0 || !existsSync(dir)) return null;
+	let best: { path: string; mtimeMs: number } | null = null;
+	try {
+		for (const entry of readdirSync(dir, { withFileTypes: true })) {
+			const full = join(dir, entry.name);
+			if (entry.isDirectory()) {
+				const sub = findLatestFile(full, maxDepth - 1);
+				if (sub && (!best || sub.mtimeMs > best.mtimeMs)) best = sub;
+			} else if (entry.isFile() && entry.name.endsWith(".jsonl")) {
+				const st = statSync(full);
+				if (!best || st.mtimeMs > best.mtimeMs) best = { path: full, mtimeMs: st.mtimeMs };
+			}
+		}
+	} catch {}
+	return best;
+}
+
+function probeCodexQuota(codexHome = join(homedir(), ".codex")): EngineQuotaSnapshot {
+	try {
+		const latest = findLatestFile(join(codexHome, "sessions"), 4);
+		if (!latest) {
+			return { engine: "codex", status: "unsupported", updatedAt: Date.now() };
+		}
+		const text = readFileSync(latest.path, "utf8");
+		const lines = text.trim().split("\n");
+		for (let i = lines.length - 1; i >= Math.max(0, lines.length - 40); i--) {
+			try {
+				const parsed = JSON.parse(lines[i]) as Record<string, unknown>;
+				const payload = (parsed.payload ?? parsed) as Record<string, unknown>;
+				if (payload?.rate_limits || payload?.rateLimits) {
+					const snap = parseCodexRateLimits(payload, latest.mtimeMs);
+					if (snap) return snap;
+				}
+			} catch {}
+		}
+		return { engine: "codex", status: "unsupported", updatedAt: Date.now() };
+	} catch (err) {
+		return {
+			engine: "codex",
+			status: "error",
+			updatedAt: Date.now(),
+			error: err instanceof Error ? err.message : String(err),
+		};
+	}
+}
+
+export function probeEngineQuota(engine: string, opts: { codexHome?: string } = {}): EngineQuotaSnapshot {
+	if (engine === "codex") {
+		return probeCodexQuota(opts.codexHome);
+	}
+	return {
+		engine,
+		status: "unsupported",
+		updatedAt: Date.now(),
+	};
+}

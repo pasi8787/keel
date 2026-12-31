@@ -233,3 +233,24 @@ export interface UiState {
 	};
 	modelDiscovery?: { status: "ok" | "stale" | "error" | "empty"; updatedAt?: number; error?: string };
 }
+
+export interface EngineQuotaPool {
+	label: string;
+	remainingPercent: number;
+	windowLabel?: string;
+	resetAt?: number;
+}
+
+export interface EngineQuotaSnapshot {
+	engine: string;
+	status: "ok" | "stale" | "unsupported" | "error";
+	primary?: EngineQuotaPool;
+	pools?: EngineQuotaPool[];
+	credits?: {
+		label: string;
+		remaining?: number;
+		unit?: string;
+	};
+	updatedAt: number;
+	error?: string;
+}

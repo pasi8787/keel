@@ -162,7 +162,11 @@ export function emitUniversalShadowSessionRows(
 			return {
 				...(conv && host.isStreaming(conv) ? { streaming: true } : {}),
 				...(conv && host.isPending?.(conv) ? { pending: true } : {}),
-				...(question ? { question: question.questions[0]?.question ?? "", questionId: question.id } : {}),
+				...(question
+					? { question: question.questions[0]?.question ?? "", questionId: question.id }
+					: conv?.subagentRequiresAction
+						? { question: "" }
+						: {}),
 			};
 		},
 		displayName: (record) => record.title.trim() || defaultTitle,

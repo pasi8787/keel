@@ -85,6 +85,8 @@ export const DISPATCH_SURFACE = [
 	"revealEntry",
 	"openDefaultEntry",
 	"listModels",
+	"listCliModelDiscovery",
+	"setCliModelOverride",
 	"setModel",
 	"setDefaultModel",
 	"clearDefaultModel",

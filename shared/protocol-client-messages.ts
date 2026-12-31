@@ -25,6 +25,7 @@ import type {
 	UiLayoutPrefs,
 	UiMcpServer,
 	UiModelConfigEntry,
+	CliModelOverride,
 	UiPresetPluginDependency,
 	UiProviderConfig,
 	UiSubagentTemplate,
@@ -315,6 +316,15 @@ export type ClientMessage =
 	| { type: "activate_provider_key"; provider: string; keyName: string }
 	| { type: "remove_provider_key"; provider: string; keyName: string }
 	| { type: "list_models_config" }
+	| { type: "list_cli_model_discovery"; engine?: EngineId; refresh?: boolean; reqId?: number }
+	| {
+			type: "set_cli_model_override";
+			engine: EngineId;
+			modelId: string;
+			override: CliModelOverride | null;
+			reqId?: number;
+	  }
+	| { type: "get_engine_quota"; engine?: EngineId; refresh?: boolean }
 	| { type: "reload_models_config" }
 	| { type: "save_model_config"; providerId: string; config: UiProviderConfig }
 	| { type: "delete_model_config"; providerId: string }

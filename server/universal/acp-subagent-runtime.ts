@@ -73,10 +73,14 @@ export function subagentStateFlags(info: AgentSubagentInfo): {
 	state: SubagentState;
 	error?: string;
 	unknown?: boolean;
+	requiresAction?: boolean;
 } {
 	const state = info.state;
-	if (!state?.state || state.state === "running" || state.state === "requires_action") {
+	if (!state?.state || state.state === "running") {
 		return { streaming: true, state: "running" };
+	}
+	if (state.state === "requires_action") {
+		return { streaming: true, state: "running", requiresAction: true };
 	}
 	if (state.state === "unknown") return { streaming: false, state: "unknown", unknown: true };
 	if (state.state === "idle") {
@@ -399,10 +403,12 @@ export function createAcpSubagentSink(
 				childConv.subagentStreaming = false;
 				childConv.subagentState = "unknown";
 				childConv.subagentUnknown = true;
+				childConv.subagentRequiresAction = false;
 			} else {
 				childConv.subagentStreaming = flags.streaming;
 				childConv.subagentState = flags.state;
 				childConv.subagentUnknown = false;
+				childConv.subagentRequiresAction = Boolean(flags.requiresAction);
 				if (flags.error) childConv.subagentError = flags.error;
 				if (flags.state === "canceled") childConv.subagentCanceled = true;
 			}

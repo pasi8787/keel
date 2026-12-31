@@ -242,8 +242,13 @@ export function BarCostItem({
 	}, [footerPopoverContent]);
 
 	const costTip = costDisplay.tooltip || t("cumulativeCost");
-	const isZero = cost <= 0;
 	const quota = footerStatus;
+	const engineQuota = chat.engine ? chat.engineQuota?.[chat.engine] : undefined;
+	const quotaPill =
+		!quota && engineQuota && (engineQuota.status === "ok" || engineQuota.status === "stale") && engineQuota.primary
+			? `${engineQuota.primary.remainingPercent}%`
+			: null;
+	const isZero = cost <= 0 && !quotaPill;
 	const quotaClickable = Boolean(quota?.text) && Boolean(quota?.content || quota?.action);
 	const openQuota = () => {
 		setUsageOpen(false);
@@ -313,8 +318,24 @@ export function BarCostItem({
 					onClose={() => setFooterPopoverOpen(false)}
 				/>
 			) : null}
+			{!quota && quotaPill ? (
+				<span
+					className="cost-quota"
+					title={`${t("usageQuotaTitle")}: ${quotaPill}`}
+					data-tip={`${t("usageQuotaTitle")}: ${quotaPill}`}
+				>
+					<span className="bar-item-char">/</span>
+					<span className="bar-item-text">{quotaPill}</span>
+				</span>
+			) : null}
 			{usageOpen ? (
-				<UsagePanel samples={usageSamples} anchor={usageAnchorRef} onClose={() => setUsageOpen(false)} />
+				<UsagePanel
+					samples={usageSamples}
+					anchor={usageAnchorRef}
+					activeEngine={chat.engine}
+					quota={engineQuota}
+					onClose={() => setUsageOpen(false)}
+				/>
 			) : null}
 		</span>
 	);

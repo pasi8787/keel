@@ -1,9 +1,11 @@
-import { useId, useLayoutEffect, useMemo, useState, type CSSProperties, type RefObject } from "react";
+import { useEffect, useId, useLayoutEffect, useMemo, useState, type CSSProperties, type RefObject } from "react";
 import { createPortal } from "react-dom";
+import { appSend } from "../app-globals";
 import { formatCostDisplay, useFormattedCost } from "../cost-format";
 import { formatTokens } from "../format-tokens";
 import { useT } from "../i18n";
 import { useOverlayZIndex } from "../overlay-stack";
+import type { EngineQuotaSnapshot } from "../types";
 import { useFloatingPanel } from "../use-floating-panel";
 import {
 	maxOf,
@@ -38,10 +40,14 @@ function formatMetric(metric: UsageMetric, value: number): string {
 export function UsagePanel({
 	samples,
 	anchor,
+	activeEngine,
+	quota,
 	onClose,
 }: {
 	samples: readonly UsageSample[];
 	anchor: RefObject<HTMLElement | null>;
+	activeEngine?: string;
+	quota?: EngineQuotaSnapshot;
 	onClose: () => void;
 }) {
 	const t = useT();
@@ -51,6 +57,11 @@ export function UsagePanel({
 	const [mode, setMode] = useState<UsageMode>("total");
 	const [engine, setEngine] = useState("");
 	const [metrics, setMetrics] = useState<UsageMetric[]>(DEFAULT_METRICS);
+
+	useEffect(() => {
+		if (!activeEngine) return;
+		appSend({ type: "get_engine_quota", engine: activeEngine as never });
+	}, [activeEngine]);
 
 	useLayoutEffect(() => {
 		measure();
@@ -94,6 +105,62 @@ export function UsagePanel({
 					{t("usageModeDelta")}
 				</button>
 			</div>
+			{activeEngine && (
+				<div
+					className="usage-quota-section"
+					style={{
+						padding: "8px 10px",
+						borderRadius: 8,
+						background: "var(--bg-elev2)",
+						marginBottom: 8,
+						fontSize: "var(--fs-11-5)",
+						display: "flex",
+						flexDirection: "column",
+						gap: 4,
+					}}
+				>
+					<div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", fontWeight: 500 }}>
+						<span>
+							{t("usageQuotaTitle")} ({activeEngine})
+						</span>
+						<span style={{ color: "var(--text-faint)", fontSize: "var(--fs-10-5)" }}>
+							{quota?.status === "ok"
+								? t("cliDiscoveryStatusOk")
+								: quota?.status === "stale"
+									? t("cliDiscoveryStatusStale")
+									: quota?.status === "error"
+										? t("cliDiscoveryStatusError")
+										: t("usageQuotaUnsupported")}
+						</span>
+					</div>
+					{quota && (quota.status === "ok" || quota.status === "stale") && (
+						<>
+							{(quota.pools ?? (quota.primary ? [quota.primary] : [])).map((pool) => (
+								<div key={pool.label} style={{ display: "flex", justifyContent: "space-between", gap: 8 }}>
+									<span>
+										{pool.label}
+										{pool.windowLabel ? ` (${pool.windowLabel})` : ""}
+									</span>
+									<span>
+										{pool.remainingPercent}%
+										{pool.resetAt ? ` · ${t("usageQuotaResetAt")} ${new Date(pool.resetAt).toLocaleTimeString()}` : ""}
+									</span>
+								</div>
+							))}
+							{quota.credits && (
+								<div style={{ display: "flex", justifyContent: "space-between", gap: 8, color: "var(--text-dim)" }}>
+									<span>{t("usageExtraCredits")}</span>
+									<span>
+										{quota.credits.remaining ?? "—"}
+										{quota.credits.unit ? ` ${quota.credits.unit}` : ""}
+									</span>
+								</div>
+							)}
+						</>
+					)}
+					{quota?.error ? <span style={{ color: "var(--red)" }}>{quota.error}</span> : null}
+				</div>
+			)}
 			{engines.length > 1 ? (
 				<div className="usage-panel-engines" role="group" aria-label={t("usagePanelEngine")}>
 					<button type="button" aria-pressed={engine === ""} onClick={() => setEngine("")}>

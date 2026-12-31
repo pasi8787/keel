@@ -40,6 +40,8 @@ import type {
 	UiHostMetrics,
 	UiMessage,
 	UiModelConfigEntry,
+	CliEngineDiscoveryState,
+	EngineQuotaSnapshot,
 	UiPendingQuestion,
 	UiPluginCatalogEntry,
 	UiPluginInfo,
@@ -274,6 +276,8 @@ export interface ChatState {
 
 	schedulerTasks: SchedulerTaskView[];
 	pluginPanelGroups: PluginPanelGroup[];
+	cliModelDiscovery?: Record<string, CliEngineDiscoveryState>;
+	engineQuota?: Record<string, EngineQuotaSnapshot>;
 	fetchModelsResult: {
 		reqId: number;
 		ok: boolean;
@@ -459,6 +463,8 @@ export type Action =
 	| { type: "file_content"; content: FileContent }
 	| { type: "models"; models: ModelInfo[]; loading: boolean }
 	| { type: "models_config"; providers: UiProviderConfig[] }
+	| { type: "cli_model_discovery"; engine: string; state: CliEngineDiscoveryState }
+	| { type: "engine_quota"; engine: string; quota: EngineQuotaSnapshot }
 	| { type: "providers_status"; providers: ProviderStatus[] }
 	| { type: "provider_keys"; keys: Record<string, ProviderKeyInfo[]> }
 	| { type: "default_model"; modelId: string | null }

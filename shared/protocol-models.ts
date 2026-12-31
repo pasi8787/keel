@@ -148,3 +148,39 @@ export interface ProviderKeyInfo {
 	name: string;
 	active: boolean;
 }
+
+export type CliContextWindowSource = "discovered" | "override" | "unknown";
+export type CliDiscoverySource = "discovered" | "override" | "cache" | "builtin";
+export type CliDiscoveryStatus = "ok" | "stale" | "error" | "empty";
+
+export interface CliDiscoveredModel {
+	id: string;
+	name: string;
+	provider?: string;
+	reasoning?: boolean;
+	vision?: boolean;
+	input?: string[];
+	supportedThinkingLevels?: string[];
+	defaultThinkingLevel?: string;
+	contextWindow?: number;
+	contextWindowSource?: CliContextWindowSource;
+	discoverySource?: CliDiscoverySource;
+	thinkingVariants?: Record<string, string>;
+}
+
+export interface CliModelOverride {
+	name?: string;
+	input?: string[];
+	supportedThinkingLevels?: string[];
+	defaultThinkingLevel?: string;
+	contextWindow?: number;
+}
+
+export interface CliEngineDiscoveryState {
+	engine: string;
+	status: CliDiscoveryStatus;
+	updatedAt: number;
+	error?: string;
+	models: CliDiscoveredModel[];
+	overrides: Record<string, CliModelOverride>;
+}

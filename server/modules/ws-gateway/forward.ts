@@ -86,7 +86,7 @@ export function createForwarder(
 			if (handleHostBackgroundTaskMessage(msg, cid, send, backgroundTasks)) return;
 			if (handleBgServerMessage(msg, cs)) return;
 			if (handlePresetAndDshMessage(msg, cs)) return;
-			if (handleModelAndProviderMessage(msg, cs)) return;
+			if (handleModelAndProviderMessage(msg, cs, send)) return;
 			const cliPasteClientId = cid;
 			const cliPasteSettings = sharedStateStore.getSettingsSnapshot(cliPasteClientId);
 			if (

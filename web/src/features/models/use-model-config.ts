@@ -89,7 +89,7 @@ export function useModelConfig({
 }: UseModelConfigOptions) {
 	const t = useT();
 
-	const [activeNav, setActiveNav] = useState<{ type: "builtin" | "custom"; id: string }>(() => {
+	const [activeNav, setActiveNav] = useState<{ type: "builtin" | "custom" | "cli_discovery"; id: string }>(() => {
 		if (providers.length > 0) return { type: "custom", id: providers[0].providerId };
 		if (providerStatus.length > 0) return { type: "builtin", id: providerStatus[0].id };
 		return { type: "custom", id: "" };

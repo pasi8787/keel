@@ -7,6 +7,7 @@ import type { ClientMessage, ProjectSummary, SandboxDiffView, SandboxInfo } from
 
 export interface SandboxModalProps {
 	mode: "create" | "promote" | "apply";
+	engine?: string;
 	currentCwd?: string;
 	currentSandbox?: SandboxInfo | null;
 	sandboxDiff?: SandboxDiffView | null;
@@ -51,6 +52,7 @@ export function canApplySandboxPreview(diff: SandboxDiffView | null | undefined)
 
 export function SandboxModal({
 	mode,
+	engine,
 	currentCwd,
 	currentSandbox,
 	sandboxDiff,
@@ -169,6 +171,22 @@ export function SandboxModal({
 				{mode === "create" ? (
 					<form className="modal-body sandbox-modal-body" onSubmit={handleSubmitCreate}>
 						<p className="sandbox-modal-subtitle">{t("sandboxModalSubtitle")}</p>
+						{engine && engine !== "pi" && (
+							<div
+								className="sandbox-warning-banner"
+								role="note"
+								style={{
+									fontSize: "var(--fs-12)",
+									color: "var(--amber)",
+									padding: "8px 10px",
+									borderRadius: 6,
+									background: "color-mix(in srgb, var(--amber) 12%, transparent)",
+									marginBottom: 8,
+								}}
+							>
+								{t("sandboxCopyOnlyWarning", { engine })}
+							</div>
+						)}
 
 						<div className="sandbox-field-group">
 							<label className="sandbox-field-label">{t("sandboxModeLabel")}</label>

@@ -214,6 +214,12 @@ export interface DispatchSession {
 	revealEntry(path: string): Promise<void>;
 	openDefaultEntry(path: string): Promise<void>;
 	listModels(refresh?: boolean): Promise<void>;
+	listCliModelDiscovery?(refresh?: boolean, reqId?: number): Promise<void>;
+	setCliModelOverride?(
+		modelId: string,
+		override: import("../../../shared/protocol.js").CliModelOverride | null,
+		reqId?: number,
+	): Promise<void>;
 
 	setModel(modelId: string, options?: { remember?: boolean; conversationId?: string }): Promise<void>;
 	setDefaultModel?(modelId: string): Promise<void>;

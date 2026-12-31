@@ -302,6 +302,8 @@ export function AppModals({
 						appendBuiltinResult={chat.appendBuiltinResult}
 						cloneProviderResult={chat.cloneProviderResult}
 						defaultModel={chat.defaultModel}
+						activeEngine={chat.engine}
+						cliModelDiscovery={chat.cliModelDiscovery}
 						onClose={() => setManageModelsOpen(false)}
 					/>
 				</Suspense>
@@ -648,6 +650,7 @@ export function AppModals({
 			{sandboxModalMode && (
 				<SandboxModal
 					mode={sandboxModalMode}
+					engine={chat.engine}
 					currentCwd={chat.state?.cwd}
 					currentSandbox={chat.state?.sandbox}
 					sandboxDiff={chat.sandboxDiff}

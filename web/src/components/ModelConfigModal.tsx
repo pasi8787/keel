@@ -23,6 +23,7 @@ import type {
 import { useT } from "../i18n";
 import { appSend } from "../app-globals";
 import { ProviderOAuthControls } from "./ProviderOAuthControls";
+import { CliModelDiscoverySection } from "./CliModelDiscoverySection";
 import { CandidatePickerModal } from "../features/models/CandidatePickerModal";
 import { useModelConfig } from "../features/models/use-model-config";
 import {
@@ -94,6 +95,8 @@ interface ModelConfigModalProps {
 		error?: string;
 	} | null;
 	defaultModel?: string | null;
+	activeEngine?: string;
+	cliModelDiscovery?: Record<string, import("../types").CliEngineDiscoveryState>;
 	onClose: () => void;
 }
 
@@ -114,6 +117,8 @@ export function ModelConfigModal({
 	refreshProviderResult,
 	appendBuiltinResult,
 	defaultModel,
+	activeEngine,
+	cliModelDiscovery,
 	onClose,
 }: ModelConfigModalProps) {
 	const t = useT();
@@ -308,6 +313,22 @@ export function ModelConfigModal({
 							>
 								<FiPlus /> {t("addCustomProvider")}
 							</button>
+						</div>
+
+						<div className="studio-sidebar-section">
+							<span className="studio-sidebar-title">{t("cliDiscoveryNavSection")}</span>
+							<div
+								className={`studio-nav-item ${activeNav.type === "cli_discovery" ? "active" : ""}`}
+								onClick={() => {
+									setActiveNav({ type: "cli_discovery", id: "cli" });
+									setEditing(null);
+								}}
+							>
+								<span className="studio-nav-label">
+									<span className="studio-nav-dot configured" />
+									<span>{t("cliDiscoveryNavTitle")}</span>
+								</span>
+							</div>
 						</div>
 
 						<div className="studio-sidebar-section">
@@ -1188,6 +1209,12 @@ export function ModelConfigModal({
 									</div>
 								);
 							})()}
+
+						{activeNav.type === "cli_discovery" && (
+							<div className="studio-card">
+								<CliModelDiscoverySection activeEngine={activeEngine} discoveryByEngine={cliModelDiscovery} />
+							</div>
+						)}
 
 						{!editing && activeNav.type === "custom" && (
 							<div className="studio-card studio-empty-card">
