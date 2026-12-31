@@ -26,7 +26,7 @@ export const DEFAULT_APPROVAL_RULES: ApprovalRule[] = [
 		field: "command",
 		match: "regex",
 		value:
-			"\\brm\\s+((-[a-zA-Z0-9]*[rf][a-zA-Z0-9]*|--recursive|--force)\\s+)+(((\\/)|(~)|(\\.\\.)|(\\*)|(\\.\\/))|[a-zA-Z]:[\\\\/])",
+			"\\brm\\s+((-[a-zA-Z0-9]*[rf][a-zA-Z0-9]*|--recursive|--force)\\s+)+[\"']?(((\\/)|(~)|(\\.\\.)|(\\*)|(\\.\\/))|[a-zA-Z]:[\\\\/])",
 		action: "ask",
 		label: "递归/强制删除 (rm -rf)",
 		labelEn: "Recursive/force delete (rm -rf)",

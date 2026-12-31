@@ -107,6 +107,7 @@ export interface UiApprovalHit {
 	index: number;
 	length: number;
 	text: string;
+	prefixOnly?: boolean;
 }
 
 export interface UiToolApproval {

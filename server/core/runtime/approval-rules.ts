@@ -1,6 +1,7 @@
 import { existsSync, readFileSync, statSync } from "node:fs";
 import { createSerializedJsonWriter, type SerializedJsonWriter } from "./serialized-json-writer.js";
 import { DEFAULT_APPROVAL_RULES } from "../../../shared/approval-default-rules.js";
+import { expandBashCommandSpan } from "../../../shared/bash-command-span.js";
 import { isInsideRoots } from "./path-boundary.js";
 import { LEGACY_TERMINAL_TOOL_NAMES } from "./tool-names.js";
 import { ruleCapabilityApplies, ruleToolMatches } from "./approval-rule-scope.js";
@@ -44,6 +45,7 @@ export interface RuleHitDetail {
 	index: number;
 	length: number;
 	text: string;
+	prefixOnly?: boolean;
 }
 
 export function globToRegex(pattern: string): RegExp {
@@ -123,7 +125,7 @@ export function matchApprovalRuleDetails(
 	cwd: string,
 	workspaceRoots: string[] = [],
 	capabilities?: readonly string[],
-): { index: number; length: number; text: string }[] {
+): { index: number; length: number; text: string; prefixOnly?: boolean }[] {
 	const legacy = legacyTerminalRuleCall(rule, toolName, params);
 	if (legacy) return matchApprovalRuleDetails(rule, legacy.toolName, legacy.params, cwd, workspaceRoots, capabilities);
 	if (!rule.enabled) return [];
@@ -141,13 +143,19 @@ export function matchApprovalRuleDetails(
 		} catch {
 			return [];
 		}
-		const out: { index: number; length: number; text: string }[] = [];
+		const out: { index: number; length: number; text: string; prefixOnly?: boolean }[] = [];
 		for (let m = re.exec(fieldValue); m; m = re.exec(fieldValue)) {
 			if (m[0].length === 0) {
 				re.lastIndex++;
 				continue;
 			}
-			out.push({ index: m.index, length: m[0].length, text: m[0] });
+			if (rule.field === "command" && rule.action !== "allow") {
+				const span = expandBashCommandSpan(fieldValue, m.index, m.index + m[0].length);
+				out.push(span.prefixOnly ? span : { index: span.index, length: span.length, text: span.text });
+				re.lastIndex = Math.max(re.lastIndex, span.index + span.length);
+			} else {
+				out.push({ index: m.index, length: m[0].length, text: m[0] });
+			}
 		}
 		return out;
 	}
@@ -287,11 +295,15 @@ export function evaluateApprovalRules(
 					!legacyTerminalRuleCall(rule, toolName, params) &&
 					rule.action !== "allow")
 			) {
+				const baseReason = rule.reason || rule.label;
+				const baseReasonEn = rule.reasonEn || rule.labelEn || rule.label;
 				primary = {
 					action: rule.action,
 					matchedRule: rule,
-					reason: rule.reason || rule.label,
-					reasonEn: rule.reasonEn || rule.labelEn || rule.label,
+					reason: detail.prefixOnly ? `${baseReason}（仅命中前缀，未能可靠解析完整目标）` : baseReason,
+					reasonEn: detail.prefixOnly
+						? `${baseReasonEn} (prefix match only; full target could not be reliably parsed)`
+						: baseReasonEn,
 					category: {
 						id: rule.categoryId || rule.id,
 						label: rule.label,
@@ -301,14 +313,16 @@ export function evaluateApprovalRules(
 			}
 			if (hits.length < 10) {
 				const safeText = detail.text.length > 200 ? `${detail.text.slice(0, 200)}…` : detail.text;
+				const baseLabelEn = rule.labelEn || rule.label;
 				hits.push({
 					ruleId: rule.id,
-					label: rule.label,
-					labelEn: rule.labelEn || rule.label,
+					label: detail.prefixOnly ? `${rule.label}（仅命中前缀）` : rule.label,
+					labelEn: detail.prefixOnly ? `${baseLabelEn} (prefix only)` : baseLabelEn,
 					field: rule.field,
 					index: detail.index,
 					length: detail.length,
 					text: safeText,
+					...(detail.prefixOnly ? { prefixOnly: true } : {}),
 				});
 			}
 		}

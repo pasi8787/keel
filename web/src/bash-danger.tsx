@@ -2,6 +2,7 @@ import type { ReactNode } from "react";
 import type { Translate } from "./i18n";
 import type { UiApprovalHit } from "./types";
 import { DEFAULT_APPROVAL_RULES } from "../../shared/approval-default-rules.js";
+import { expandBashCommandSpan } from "../../shared/bash-command-span.js";
 
 export interface DangerousSegment {
 	start: number;
@@ -62,7 +63,14 @@ export function findDangerousBashSegments(command: string, hits?: UiApprovalHit[
 		}
 		for (const m of command.matchAll(re)) {
 			const start = m.index ?? 0;
-			if (m[0].length > 0) found.push({ start, end: start + m[0].length, label: rule.label });
+			if (m[0].length > 0) {
+				const span = expandBashCommandSpan(command, start, start + m[0].length);
+				found.push({
+					start: span.index,
+					end: span.index + span.length,
+					label: span.prefixOnly ? `${rule.label}（仅命中前缀）` : rule.label,
+				});
+			}
 		}
 	}
 	return mergeSegments(found);
