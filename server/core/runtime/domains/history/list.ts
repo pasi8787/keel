@@ -36,6 +36,9 @@ export interface ScanHistoryInput {
 	scanOverscan?: number;
 
 	matchCwd?: string;
+
+	/** Normalized path keys (`normalizePathKey`) of trashed/hidden session files to exclude before limit/total/family calculations. */
+	hiddenFiles?: ReadonlySet<string>;
 }
 
 export interface ScanHistoryResult {
@@ -107,7 +110,11 @@ export async function scanHistory(input: ScanHistoryInput): Promise<ScanHistoryR
 			}
 		}),
 	);
-	const listed = metas.filter((m): m is { file: string; mtime: number; size: number } => m !== null);
+	const hidden = input.hiddenFiles;
+	const listed = metas.filter(
+		(m): m is { file: string; mtime: number; size: number } =>
+			m !== null && !(hidden?.size && hidden.has(normalizePathKey(m.file))),
+	);
 	listed.sort((a, b) => b.mtime - a.mtime);
 	const wanted =
 		input.limit === undefined
@@ -128,9 +135,14 @@ export async function scanHistory(input: ScanHistoryInput): Promise<ScanHistoryR
 	}
 
 	const matchKey = input.matchCwd ? normalizePathKey(input.matchCwd) : "";
-	const owned = matchKey
-		? entries.filter((entry) => Boolean(entry.cwd) && normalizePathKey(entry.cwd) === matchKey)
+	const visibleEntries = hidden?.size
+		? entries.filter(
+				(entry) => !(entry.subagentParentSessionFile && hidden.has(normalizePathKey(entry.subagentParentSessionFile))),
+			)
 		: entries;
+	const owned = matchKey
+		? visibleEntries.filter((entry) => Boolean(entry.cwd) && normalizePathKey(entry.cwd) === matchKey)
+		: visibleEntries;
 	owned.sort((a, b) =>
 		a.updatedAt === b.updatedAt ? compareText(a.sessionFile, b.sessionFile) : b.updatedAt - a.updatedAt,
 	);

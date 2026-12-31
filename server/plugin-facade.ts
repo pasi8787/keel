@@ -33,6 +33,10 @@ export const STALE_REFUSALS: Record<string, () => unknown> = {
 	ensureDeps: refused(false),
 	"project.create": refused({ ok: false, error: DISPOSED_REASON, log: [] as string[], dir: "" }),
 	requestPermission: refused(false),
+	"sessions.trash.list": refused([]),
+	"sessions.trash.trash": refused({ ok: false, error: DISPOSED_REASON }),
+	"sessions.trash.restore": refused({ ok: false, error: DISPOSED_REASON }),
+	"sessions.trash.purge": refused({ ok: false, error: DISPOSED_REASON }),
 };
 
 export interface PluginFacadeGuardOptions {

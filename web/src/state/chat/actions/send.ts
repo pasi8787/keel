@@ -99,7 +99,7 @@ export function sendClientMessage(deps: SendMessageDeps, msg: ClientMessage, con
 	) {
 		notifySessionSwitch();
 	}
-	if (msg.type === "delete_session" && msg.path) {
+	if ((msg.type === "delete_session" || msg.type === "trash_session") && msg.path) {
 		clearConversationUnread(msg.path);
 		dispatch({ type: "optimistic_delete_session", path: msg.path });
 	}

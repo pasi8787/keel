@@ -32,6 +32,9 @@ export function reduceSessions(state: ChatState, action: Action): ChatState | un
 				elsewhere: elsewhereFromRows(action.rows),
 			};
 		}
+		case "trashed_sessions": {
+			return { ...state, trashedSessions: action.items };
+		}
 		case "optimistic_delete_session": {
 			const target = normalizeSessionPathKey(action.path);
 			if (!target) return state;

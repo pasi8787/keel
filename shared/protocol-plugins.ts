@@ -242,7 +242,8 @@ export type PluginPermissionFamily =
 	| "dom:anchor"
 	| "notify"
 	| "storage"
-	| "secrets";
+	| "secrets"
+	| "sessions.trash";
 
 export interface PluginBusEvent {
 	topic: string;

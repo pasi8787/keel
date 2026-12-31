@@ -168,6 +168,10 @@ export interface DispatchSession {
 	switchWorktree?(path: string): Promise<void>;
 	removeWorktree?(path: string, force?: boolean): Promise<void>;
 	deleteSession(path: string): Promise<void>;
+	trashSession?(path: string, provenance?: string): Promise<void>;
+	restoreSession?(path: string): Promise<void>;
+	purgeTrashedSession?(path: string): Promise<void>;
+	listTrashedSessions?(): Promise<void>;
 	deleteProjectSessions?(path: string): Promise<void>;
 	renameSession(path: string, name: string): Promise<void>;
 	renameConversation(id: string, name: string): Promise<void>;

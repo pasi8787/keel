@@ -14,6 +14,7 @@ import type { ClientFrames, ClientRuntime } from "./client-runtime.js";
 import { emitPiShadowSessionRows } from "./session-rows.js";
 import { normalizePathKey } from "../projects-schema.js";
 import { getSubagentLedger } from "../subagent-ledger.js";
+import { getSessionTrash } from "../session-trash.js";
 import { sessionIdFromSessionFile } from "../subagent-link.js";
 
 export function buildClientFrames(opts: {
@@ -71,21 +72,63 @@ export function buildClientFrames(opts: {
 			return !dismissedIds.has(eid) && !(efile && dismissedFiles.has(efile));
 		});
 	};
+	const trashedKeysExceptActive = (): Set<string> => {
+		const dataDir = stateStore.dataDir;
+		if (!dataDir) return new Set();
+		const keys = new Set(getSessionTrash(dataDir).hiddenFileKeys());
+		if (keys.size === 0) return keys;
+		const registry = (runtime as unknown as { registry?: { activeConv?(): Conversation | undefined } }).registry;
+		const activeFile = registry?.activeConv?.()?.meta.sessionFile;
+		if (activeFile) keys.delete(normalizePathKey(activeFile));
+		return keys;
+	};
 	const emitSessionRows = (scan: {
 		cwd: string;
 		entries: readonly HistoryEntry[];
 		hasMore: boolean;
 		requestId?: string;
 	}): void => {
-		const facts = liveFacts();
+		const allFacts = liveFacts();
+		const hiddenKeys = trashedKeysExceptActive();
+		let facts = allFacts;
+		let entries = scan.entries;
+		let elsewhere = runtime.options.elsewhere?.() ?? [];
+		if (hiddenKeys.size > 0) {
+			const hiddenParentIds = new Set<string>();
+			for (const fact of allFacts) {
+				if (fact.sessionFile && hiddenKeys.has(normalizePathKey(fact.sessionFile))) {
+					hiddenParentIds.add(fact.id);
+					if (fact.sessionId) hiddenParentIds.add(fact.sessionId.trim().toLowerCase());
+				}
+			}
+			facts = allFacts.filter((fact) => {
+				if (fact.sessionFile && hiddenKeys.has(normalizePathKey(fact.sessionFile))) return false;
+				if (fact.parentId && hiddenParentIds.has(fact.parentId)) return false;
+				return true;
+			});
+			entries = entries.filter((entry) => {
+				if (hiddenKeys.has(normalizePathKey(entry.sessionFile))) return false;
+				if (entry.subagentParentSessionFile && hiddenKeys.has(normalizePathKey(entry.subagentParentSessionFile))) {
+					return false;
+				}
+				if (entry.subagentParentSessionId && hiddenParentIds.has(entry.subagentParentSessionId.trim().toLowerCase())) {
+					return false;
+				}
+				return true;
+			});
+			elsewhere = elsewhere.filter((item) => {
+				const file = (item as { sessionFile?: string }).sessionFile;
+				return !(file && hiddenKeys.has(normalizePathKey(file)));
+			});
+		}
 		emitPiShadowSessionRows({
 			transport,
 			cwd: scan.cwd,
-			entries: dismissedSubagentFilter(scan.entries, facts),
+			entries: dismissedSubagentFilter(entries, facts),
 			facts,
 			isPinned,
 			...(scan.hasMore ? { hasMore: true } : {}),
-			elsewhere: runtime.options.elsewhere?.() ?? [],
+			elsewhere,
 			...(scan.requestId ? { requestId: scan.requestId } : {}),
 		});
 	};
@@ -93,12 +136,18 @@ export function buildClientFrames(opts: {
 		const { root, matchCwd } = runtime.historyScanFor(targetCwd);
 		if (!root) return;
 		if (stateStore.dataDir) {
-			await getSubagentLedger(stateStore.dataDir)
-				.ready()
-				.catch(() => {});
+			await Promise.all([
+				getSubagentLedger(stateStore.dataDir)
+					.ready()
+					.catch(() => {}),
+				getSessionTrash(stateStore.dataDir)
+					.ready()
+					.catch(() => {}),
+			]);
 		}
 
 		const generation = runtime.beginSessionScan(targetCwd);
+		const hiddenFiles = trashedKeysExceptActive();
 		const result = await refreshSessions({
 			root,
 			...(matchCwd ? { matchCwd } : {}),
@@ -106,6 +155,7 @@ export function buildClientFrames(opts: {
 			transport,
 			state: runtime.historyState(),
 			limit,
+			...(hiddenFiles.size > 0 ? { hiddenFiles } : {}),
 
 			scanOverscan: 4,
 			isCurrent: () => runtime.shouldDeliverSessionFrame(targetCwd, generation),

@@ -4379,5 +4379,11 @@
 	"usageQuotaTitle": "Subscription quota",
 	"usageQuotaUnsupported": "Unsupported",
 	"usageQuotaResetAt": "Resets at",
-	"usageExtraCredits": "Extra credits"
+	"usageExtraCredits": "Extra credits",
+	"trashSession": "Move to Trash",
+	"sessionTrashTitle": "Trash",
+	"sessionTrashEmpty": "Trash is empty",
+	"sessionTrashRestore": "Restore",
+	"sessionTrashPurge": "Delete Forever",
+	"sessionTrashPurgeConfirm": "Confirm Delete Forever"
 }

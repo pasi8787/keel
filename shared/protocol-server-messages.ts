@@ -69,6 +69,14 @@ import type {
 } from "./protocol.js";
 import type { SessionTreeNavigateResult, SessionTreeView } from "./protocol-session-tree.js";
 
+export interface TrashedSessionItem {
+	path: string;
+	title: string;
+	cwd: string;
+	trashedAt: number;
+	provenance?: string;
+}
+
 export type ServerMessage =
 	| SessionCommandResult
 	| ViewChangedFrame
@@ -720,6 +728,7 @@ export type ServerMessage =
 			error?: string;
 	  }
 	| { type: "scheduler_tasks"; tasks: SchedulerTaskView[] }
+	| { type: "trashed_sessions"; items: TrashedSessionItem[] }
 	| { type: "notifications"; items: unknown[]; unreadCount: number }
 	| {
 			type: "compacted_messages_result";

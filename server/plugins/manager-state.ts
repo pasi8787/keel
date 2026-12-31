@@ -183,6 +183,11 @@ export class PluginManagerState {
 		| undefined = undefined;
 	conversationLister:
 		(() => Array<PluginConversationListItem> | Promise<Array<PluginConversationListItem>>) | undefined = undefined;
+	sessionTrashOps?: {
+		isRunning?: (path: string) => boolean;
+		purge?: (path: string) => Promise<void>;
+		onChanged?: () => void;
+	};
 	conversationSearcher:
 		| ((
 				query: string,

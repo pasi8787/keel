@@ -275,6 +275,7 @@ export interface ChatState {
 	} | null;
 
 	schedulerTasks: SchedulerTaskView[];
+	trashedSessions?: import("../../../../shared/protocol.js").TrashedSessionItem[];
 	pluginPanelGroups: PluginPanelGroup[];
 	cliModelDiscovery?: Record<string, CliEngineDiscoveryState>;
 	engineQuota?: Record<string, EngineQuotaSnapshot>;
@@ -723,4 +724,5 @@ export type Action =
 	| { type: "prompt_queued"; conversationId: string; text: string; clientId?: string }
 	| { type: "optimistic_queue_remove"; kind: "steer" | "followUp"; text: string; index?: number; id?: string }
 	| { type: "optimistic_delete_session"; path: string }
-	| { type: "optimistic_delete_project_sessions"; cwd: string };
+	| { type: "optimistic_delete_project_sessions"; cwd: string }
+	| { type: "trashed_sessions"; items: import("../../../../shared/protocol.js").TrashedSessionItem[] };

@@ -4379,5 +4379,11 @@
 	"usageQuotaTitle": "订阅额度",
 	"usageQuotaUnsupported": "暂不支持",
 	"usageQuotaResetAt": "重置于",
-	"usageExtraCredits": "额外积分"
+	"usageExtraCredits": "额外积分",
+	"trashSession": "移入回收站",
+	"sessionTrashTitle": "回收站",
+	"sessionTrashEmpty": "回收站为空",
+	"sessionTrashRestore": "恢复",
+	"sessionTrashPurge": "彻底删除",
+	"sessionTrashPurgeConfirm": "确认彻底删除"
 }

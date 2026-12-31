@@ -204,6 +204,10 @@ export function createLocalCommands(
 				msg.type === "rename_conversation" ||
 				msg.type === "pin_conversation" ||
 				msg.type === "delete_session" ||
+				msg.type === "trash_session" ||
+				msg.type === "restore_session" ||
+				msg.type === "purge_trashed_session" ||
+				msg.type === "list_trashed_sessions" ||
 				msg.type === "delete_project_sessions" ||
 				msg.type === "rename_session" ||
 				msg.type === "pin_session" ||

@@ -49,6 +49,7 @@ import {
 	clearLastCwdIfMatches,
 	markProjectRemoved,
 	normalizeSessionPathKey,
+	useChat,
 	type WorkspaceTransitionState,
 } from "../../../use-chat";
 import {
@@ -1016,6 +1017,7 @@ export function ProjectsSection({
 							});
 						})()}
 						{renderPluginRunning()}
+						<SessionTrashList formatModified={formatModified} t={t} />
 					</div>
 				)}
 			</div>
@@ -1049,5 +1051,119 @@ export function ProjectsSection({
 				/>
 			)}
 		</>
+	);
+}
+
+function SessionTrashList({
+	formatModified,
+	t,
+}: {
+	formatModified: (ts: number) => string;
+	t: ReturnType<typeof useT>;
+}) {
+	const { chat: chatState } = useChat();
+	const [open, setOpen] = useState(false);
+	const [confirmPurge, setConfirmPurge] = useState<string | null>(null);
+	const items = chatState.trashedSessions ?? [];
+
+	return (
+		<div
+			className="lp-trash-section"
+			style={{ marginTop: 8, paddingTop: 6, borderTop: "1px solid var(--border-subtle, rgba(128,128,128,0.16))" }}
+		>
+			<button
+				type="button"
+				className="lp-tree-row lp-trash-toggle"
+				style={{ width: "100%", display: "flex", alignItems: "center", gap: 6, padding: "4px 8px", opacity: 0.8 }}
+				onClick={() => {
+					const next = !open;
+					setOpen(next);
+					setConfirmPurge(null);
+					if (next) appSend({ type: "list_trashed_sessions" });
+				}}
+			>
+				<FiTrash2 size={13} aria-hidden="true" />
+				<span style={{ flex: 1, textAlign: "left", fontSize: "var(--fs-12)" }}>{t("sessionTrashTitle")}</span>
+				{items.length > 0 && <span style={{ fontSize: "var(--fs-11)", opacity: 0.7 }}>{items.length}</span>}
+				<FiChevronDown
+					size={12}
+					style={{ transform: open ? "rotate(0deg)" : "rotate(-90deg)", transition: "transform 120ms ease" }}
+					aria-hidden="true"
+				/>
+			</button>
+			{open && (
+				<div className="lp-trash-list" style={{ padding: "4px 6px", display: "flex", flexDirection: "column", gap: 4 }}>
+					{items.length === 0 ? (
+						<div style={{ fontSize: "var(--fs-12)", opacity: 0.6, padding: "4px 6px" }}>{t("sessionTrashEmpty")}</div>
+					) : (
+						items.map((item: import("../../../../../shared/protocol.js").TrashedSessionItem) => (
+							<div
+								key={item.path}
+								className="lp-trash-row"
+								style={{
+									display: "flex",
+									flexDirection: "column",
+									gap: 4,
+									padding: "6px 8px",
+									borderRadius: 6,
+									background: "var(--bg-subtle, rgba(128,128,128,0.08))",
+								}}
+							>
+								<div
+									style={{
+										fontSize: "var(--fs-12)",
+										fontWeight: 500,
+										overflow: "hidden",
+										textOverflow: "ellipsis",
+										whiteSpace: "nowrap",
+									}}
+								>
+									{item.title}
+								</div>
+								<div
+									style={{
+										fontSize: "var(--fs-11)",
+										opacity: 0.65,
+										display: "flex",
+										justifyContent: "space-between",
+										gap: 6,
+									}}
+								>
+									<span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+										{item.cwd ? item.cwd.split(/[\\/]/).filter(Boolean).pop() || item.cwd : ""}
+									</span>
+									<span>{formatModified(item.trashedAt)}</span>
+								</div>
+								<div style={{ display: "flex", gap: 6, justifyContent: "flex-end" }}>
+									<button
+										type="button"
+										className="lp-trash-action"
+										style={{ fontSize: "var(--fs-11)", padding: "2px 6px" }}
+										onClick={() => appSend({ type: "restore_session", path: item.path })}
+									>
+										{t("sessionTrashRestore")}
+									</button>
+									<button
+										type="button"
+										className="lp-trash-action lp-trash-purge"
+										style={{ fontSize: "var(--fs-11)", padding: "2px 6px", color: "var(--danger, #e5484d)" }}
+										onClick={() => {
+											if (confirmPurge !== item.path) {
+												setConfirmPurge(item.path);
+												return;
+											}
+											setConfirmPurge(null);
+											appSend({ type: "purge_trashed_session", path: item.path });
+										}}
+									>
+										{confirmPurge === item.path ? t("sessionTrashPurgeConfirm") : t("sessionTrashPurge")}
+									</button>
+								</div>
+							</div>
+						))
+					)}
+				</div>
+			)}
+		</div>
 	);
 }

@@ -30,6 +30,7 @@ export const KNOWN_PERMISSION_FAMILIES: ReadonlySet<string> = new Set([
 	"storage",
 	"secrets",
 	"decorate",
+	"sessions.trash",
 ]);
 
 function isRecord(v: unknown): v is Record<string, unknown> {

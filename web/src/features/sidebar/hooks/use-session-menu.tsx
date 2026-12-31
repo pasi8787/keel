@@ -45,6 +45,7 @@ export function useSessionMenu({
 			| { type: "dismiss_conversation"; id: string; withFinishedSubagents?: boolean; force?: boolean; owner?: string }
 			| { type: "persist_conversation"; id: string }
 			| { type: "pin_session"; path: string; pinned: boolean }
+			| { type: "trash_session"; path: string; engine?: ConversationSummary["engine"] }
 			| { type: "pin_conversation"; id: string; pinned: boolean }
 			| import("../../../../../shared/session.js").SessionCommand
 			| import("../../../../../shared/session.js").OpenSessionCommand,
@@ -149,6 +150,9 @@ export function useSessionMenu({
 					return armedTarget
 						? { ...entry, ...(armed ? { label: t("forceDismissConfirm") } : {}) }
 						: { ...entry, hidden: true };
+				if (entry.id === "host:conv-trash") {
+					return target.kind === "history" && target.id ? entry : { ...entry, hidden: true };
+				}
 				if (entry.id === "host:conv-pin") {
 					if (target.kind === "history") {
 						const isPinned = target.pinned ?? sessions.find((s) => rowId(s) === target.id)?.pinned;
@@ -293,6 +297,17 @@ export function useSessionMenu({
 					const conv = conversations.find((c) => rowId(c) === scopeId);
 					if (conv?.key) panelSend({ type: "session_command", key: conv.key, op: "persist" });
 					else panelSend({ type: "persist_conversation", id: scopeId });
+				}
+				return;
+			}
+			if (entry.id === "host:conv-trash") {
+				if (target.kind === "history" && target.id) {
+					const sess = sessions.find((s) => rowAddress(s) === target.id);
+					panelSend({
+						type: "trash_session",
+						path: target.id,
+						...(sess?.key.engine ? { engine: sess.key.engine } : {}),
+					});
 				}
 				return;
 			}

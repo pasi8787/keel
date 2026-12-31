@@ -7,6 +7,7 @@ import { scanHistory } from "../domains/history/index.js";
 import { canDeleteSessionPath, deleteSessionFile, dismissConversation } from "../domains/sessions/index.js";
 import { readCwdFromSessionHeader } from "../session-search.js";
 import { normalizePathKey } from "../projects-schema.js";
+import { getSessionTrash } from "../session-trash.js";
 
 export interface DeleteSessionDeps {
 	registry: ConversationRegistry<Conversation>;
@@ -32,6 +33,9 @@ export interface DeleteSessionDeps {
 	forgetTranscriptHealth?(path: string): void;
 	isBackgroundActive?(conv: Conversation): boolean;
 	clearPinnedSession?(path: string): void;
+	dataDir?: string;
+	hiddenFiles?(): ReadonlySet<string>;
+	clearTrashedSession?(path: string): void | Promise<void>;
 }
 
 function samefile(a: string, b: string): boolean {
@@ -42,7 +46,17 @@ async function nextSessionAfterDeleting(deps: DeleteSessionDeps, deleted: string
 	const { root, matchCwd } = deps.historyScanFor();
 	if (!root) return undefined;
 	try {
-		const scanned = await scanHistory({ root, state: deps.historyState(), ...(matchCwd ? { matchCwd } : {}) });
+		if (deps.dataDir)
+			await getSessionTrash(deps.dataDir)
+				.ready()
+				.catch(() => {});
+		const hidden = deps.hiddenFiles?.() ?? (deps.dataDir ? getSessionTrash(deps.dataDir).hiddenFileKeys() : undefined);
+		const scanned = await scanHistory({
+			root,
+			state: deps.historyState(),
+			...(matchCwd ? { matchCwd } : {}),
+			...(hidden?.size ? { hiddenFiles: hidden } : {}),
+		});
 		return scanned.entries
 			.filter((entry) => !samefile(entry.sessionFile, deleted))
 			.sort((a, b) => b.updatedAt - a.updatedAt)[0]?.sessionFile;
@@ -161,6 +175,10 @@ export async function deleteSession(deps: DeleteSessionDeps, path: string): Prom
 
 	deps.clearPinnedSession?.(path);
 	deps.forgetTranscriptHealth?.(path);
+	if (deps.dataDir) {
+		await getSessionTrash(deps.dataDir).clear(path);
+	}
+	await deps.clearTrashedSession?.(path);
 
 	await deps.refreshSessions(targetCwd);
 }
@@ -232,6 +250,10 @@ export async function deleteProjectSessions(deps: DeleteProjectSessionsDeps, pro
 				if (result.deleted) {
 					deps.clearPinnedSession?.(entry.sessionFile);
 					deps.forgetTranscriptHealth?.(entry.sessionFile);
+					if (deps.dataDir) {
+						await getSessionTrash(deps.dataDir).clear(entry.sessionFile);
+					}
+					await deps.clearTrashedSession?.(entry.sessionFile);
 					deletedCount++;
 				}
 			}

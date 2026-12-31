@@ -842,6 +842,18 @@ export function handleSessionLifecycleMessage(
 		case "delete_session":
 			void cs.deleteSession(msg.path);
 			return true;
+		case "trash_session":
+			void cs.trashSession?.(msg.path, msg.provenance);
+			return true;
+		case "restore_session":
+			void cs.restoreSession?.(msg.path);
+			return true;
+		case "purge_trashed_session":
+			void cs.purgeTrashedSession?.(msg.path);
+			return true;
+		case "list_trashed_sessions":
+			void cs.listTrashedSessions?.();
+			return true;
 		case "delete_project_sessions":
 			void cs.deleteProjectSessions?.(msg.path);
 			return true;

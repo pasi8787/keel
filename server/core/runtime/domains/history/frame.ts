@@ -17,6 +17,8 @@ export interface RefreshSessionsInput {
 
 	scanOverscan?: number;
 
+	hiddenFiles?: ReadonlySet<string>;
+
 	isCurrent?(): boolean;
 }
 
@@ -64,6 +66,7 @@ export async function refreshSessions(input: RefreshSessionsInput): Promise<Refr
 		limit: input.limit,
 		...(input.scanOverscan !== undefined ? { scanOverscan: input.scanOverscan } : {}),
 		...(input.matchCwd ? { matchCwd: input.matchCwd } : {}),
+		...(input.hiddenFiles?.size ? { hiddenFiles: input.hiddenFiles } : {}),
 	});
 
 	const sent = !scanned.skipped && !input.transport.isClosed() && (input.isCurrent?.() ?? true);

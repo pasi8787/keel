@@ -95,4 +95,7 @@ export const listsFrames: FrameHandlerMap = {
 		const { dispatch } = ctx;
 		dispatch({ type: "scheduler_tasks", tasks: msg.tasks });
 	},
+	trashed_sessions: (ctx, msg) => {
+		ctx.dispatch({ type: "trashed_sessions", items: msg.items });
+	},
 };

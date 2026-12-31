@@ -125,6 +125,17 @@ export interface PluginHost {
 			limit?: number,
 		): Array<{ id: string; title: string }> | Promise<Array<{ id: string; title: string }>>;
 	};
+	sessions?: {
+		trash: {
+			list(): Promise<Array<{ path: string; title: string; cwd: string; trashedAt: number; provenance?: string }>>;
+			trash(req: { path: string; title?: string; cwd?: string; provenance?: string }): Promise<{
+				ok: boolean;
+				error?: string;
+			}>;
+			restore(path: string): Promise<{ ok: boolean; error?: string }>;
+			purge(path: string): Promise<{ ok: boolean; error?: string }>;
+		};
+	};
 	prompt(
 		conversationId: string,
 		req: { text: string; attachments?: Array<{ path: string; mode?: string }> },

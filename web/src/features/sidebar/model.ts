@@ -51,6 +51,7 @@ export interface LeftPanelProps {
 			| { type: "rename_project"; path: string; name: string }
 			| { type: "destroy_sandbox"; path: string }
 			| { type: "delete_session"; path: string; engine?: EngineId }
+			| { type: "trash_session"; path: string; engine?: EngineId }
 			| { type: "delete_project_sessions"; path: string }
 			| { type: "rename_session"; path: string; name: string }
 			| { type: "rename_conversation"; id: string; name: string }

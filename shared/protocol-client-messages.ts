@@ -712,6 +712,10 @@ export type ClientMessage =
 	| { type: "switch_worktree"; path: string }
 	| { type: "remove_worktree"; path: string; force?: boolean }
 	| { type: "delete_session"; path: string; engine?: EngineId; force?: boolean }
+	| { type: "trash_session"; path: string; engine?: EngineId; provenance?: string }
+	| { type: "restore_session"; path: string; engine?: EngineId }
+	| { type: "purge_trashed_session"; path: string; engine?: EngineId }
+	| { type: "list_trashed_sessions" }
 	| { type: "delete_project_sessions"; path: string }
 	| { type: "rename_session"; path: string; name: string }
 	| { type: "rename_conversation"; id: string; name: string }

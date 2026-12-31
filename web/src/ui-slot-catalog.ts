@@ -825,6 +825,15 @@ export const BUILTIN_UI_ITEMS: BuiltinUiItem[] = [
 		order: 2,
 	},
 	{
+		id: "host:conv-trash",
+		slot: "contextmenu.session",
+		labelKey: "trashSession",
+		icon: "trash",
+		kind: "action",
+		context: "session",
+		order: 3,
+	},
+	{
 		id: "host:conv-takeover",
 		slot: "contextmenu.session",
 		labelKey: "takeoverConversation",

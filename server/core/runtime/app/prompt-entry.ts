@@ -54,6 +54,7 @@ export interface PromptEntryDeps {
 	clientSettings(): ClientSettings;
 	getLang(): string;
 	checkParallelWork?: (conv: Conversation | undefined) => void;
+	restoreTrashedSession?(sessionFile: string): Promise<void>;
 }
 
 export interface PromptEntry {
@@ -189,7 +190,10 @@ export function createPromptEntry(deps: PromptEntryDeps): PromptEntry {
 			return { ok: false, error: "conversation changed while preparing attachments" };
 		}
 
-		if (active) deps.markPrompted?.(active.id);
+		if (active) {
+			deps.markPrompted?.(active.id);
+			if (active.meta.sessionFile) await deps.restoreTrashedSession?.(active.meta.sessionFile);
+		}
 		deps.checkParallelWork?.(active);
 		const turnInput = {
 			...prepared,
@@ -215,6 +219,7 @@ export function createPromptEntry(deps: PromptEntryDeps): PromptEntry {
 		}
 		const prepared = await prepareTurn(text, attachments, conv);
 		deps.markPrompted?.(conv.id);
+		if (conv.meta.sessionFile) await deps.restoreTrashedSession?.(conv.meta.sessionFile);
 		deps.checkParallelWork?.(conv);
 		const turnInput = {
 			...prepared,

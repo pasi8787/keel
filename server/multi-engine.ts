@@ -654,8 +654,21 @@ export class MultiEngineBroker {
 				return withService(owner, cs);
 			}
 		}
-		if (msg.type === "delete_session" || msg.type === "rename_session" || msg.type === "pin_session") {
-			const explicitEngine = msg.type === "delete_session" ? msg.engine : undefined;
+		if (
+			msg.type === "delete_session" ||
+			msg.type === "trash_session" ||
+			msg.type === "restore_session" ||
+			msg.type === "purge_trashed_session" ||
+			msg.type === "rename_session" ||
+			msg.type === "pin_session"
+		) {
+			const explicitEngine =
+				msg.type === "delete_session" ||
+				msg.type === "trash_session" ||
+				msg.type === "restore_session" ||
+				msg.type === "purge_trashed_session"
+					? msg.engine
+					: undefined;
 			const owner = this.resolveSessionEngine(msg.path, undefined, explicitEngine);
 			if (msg.type === "delete_session") {
 				const pruneSessionsCache = () => {

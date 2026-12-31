@@ -28,6 +28,8 @@ import { createNativeCliHandlersFor } from "./native-cli-handlers.js";
 import { createBotChatHandlersFor } from "./bot-chat-handlers.js";
 import { createConversationDispatchHandlers } from "./conversation-handlers.js";
 import { deleteProjectSessions, deleteSession } from "./session-delete.js";
+import { getSessionTrash } from "../session-trash.js";
+import { purgeTrashedSession, pushTrashedSessions, restoreSession, trashSession } from "./session-trash-ops.js";
 import { detachSubagent, type DetachSubagentInput } from "./subagent-detach.js";
 import { createExtraHandlers } from "./extra-handlers.js";
 import { createToolInfoHandlersFor } from "./tool-info-handlers.js";
@@ -333,6 +335,16 @@ export function createDispatchHandlers(runtime: DispatchRuntime): DispatchAssemb
 			runtime.options.stateStore?.()?.getSettingsSnapshot(runtime.options.clientId) ?? ({} as never),
 		getLang: () => runtime.options.getLang?.() ?? "zh",
 		checkParallelWork: (conv) => runtime.options.checkParallelWork?.(conv),
+		restoreTrashedSession: async (sessionFile: string) => {
+			const dataDir = runtime.options.stateStore?.()?.dataDir;
+			if (!dataDir) return;
+			const store = getSessionTrash(dataDir);
+			await store.ready();
+			if (await store.restore(sessionFile)) {
+				await frames().refreshSessions();
+				await pushTrashedSessions(() => runtime.options.transport, dataDir);
+			}
+		},
 		dispatchDelegate: (text) =>
 			dispatchToDelegate(
 				{
@@ -419,6 +431,7 @@ export function createDispatchHandlers(runtime: DispatchRuntime): DispatchAssemb
 		...(runtime.options.stateStore
 			? { clearPinnedSession: (t: string) => runtime.options.stateStore?.()?.clearPinnedSession?.(t) }
 			: {}),
+		dataDir: runtime.options.stateStore?.()?.dataDir,
 	};
 	const handlers: DispatchHandlers = {
 		cwd: runtime.cwd,
@@ -601,6 +614,21 @@ export function createDispatchHandlers(runtime: DispatchRuntime): DispatchAssemb
 				},
 				path,
 			),
+		trashSession: async (path: string, provenance?: string) => {
+			await trashSession(sessionDeleteBase, path, provenance ? { provenance } : undefined);
+		},
+		restoreSession: async (path: string) => {
+			await restoreSession(sessionDeleteBase, path);
+		},
+		purgeTrashedSession: (path: string) =>
+			purgeTrashedSession(
+				{
+					...sessionDeleteBase,
+					switchSessionTo: (t) => surface.entity().switchSession(t),
+				},
+				path,
+			),
+		listTrashedSessions: () => pushTrashedSessions(() => runtime.options.transport, sessionDeleteBase.dataDir),
 		deleteProjectSessions: (path: string) => deleteProjectSessions({ ...sessionDeleteBase }, path),
 		detachSubagent: (input: DetachSubagentInput | string) =>
 			detachSubagent(
