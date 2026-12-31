@@ -8,7 +8,7 @@ import { normalizePathKey } from "./client-state.js";
 import { claimWorkspaceTarget, runWorkspaceCommand, workspaceTargetStale } from "./workspace-queue.js";
 import { prepareNativeCliPaste, type NativeCliPasteContext } from "./native-cli.js";
 import { pickSetSettingsPayload } from "./core/runtime/domains/settings/patch.js";
-import { probeEngineQuota } from "./universal/engine-quota.js";
+import { probeEngineQuotaAsync } from "./universal/engine-quota.js";
 
 function unsupportedTreeView(
 	conversationId: string | undefined,
@@ -360,8 +360,9 @@ export function handleModelAndProviderMessage(
 			return true;
 		case "get_engine_quota": {
 			const eng = msg.engine ?? "pi";
-			const quota = probeEngineQuota(eng);
-			send?.({ type: "engine_quota", engine: eng, quota });
+			void probeEngineQuotaAsync(eng, { refresh: msg.refresh }).then((quota) => {
+				send?.({ type: "engine_quota", engine: eng, quota });
+			});
 			return true;
 		}
 		case "set_model":

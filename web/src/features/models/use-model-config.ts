@@ -71,6 +71,7 @@ export interface UseModelConfigOptions {
 		configs?: UiProviderConfig[];
 		error?: string;
 	} | null;
+	activeEngine?: string;
 	onClose: () => void;
 }
 
@@ -85,17 +86,20 @@ export function useModelConfig({
 	refreshProviderResult,
 	appendBuiltinResult,
 	cloneProviderResult,
+	activeEngine,
 	onClose,
 }: UseModelConfigOptions) {
 	const t = useT();
 
 	const [activeNav, setActiveNav] = useState<{ type: "builtin" | "custom" | "cli_discovery"; id: string }>(() => {
+		if (activeEngine && activeEngine !== "pi") return { type: "cli_discovery", id: "cli" };
 		if (providers.length > 0) return { type: "custom", id: providers[0].providerId };
 		if (providerStatus.length > 0) return { type: "builtin", id: providerStatus[0].id };
 		return { type: "custom", id: "" };
 	});
 
 	const [editing, setEditing] = useState<Draft | null>(() => {
+		if (activeEngine && activeEngine !== "pi") return null;
 		if (providers.length > 0) return toDraft(providers[0]);
 		if (providerStatus.length > 0) return null;
 		return emptyDraft();

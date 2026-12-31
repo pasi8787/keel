@@ -1,3 +1,4 @@
+import { spawn } from "node:child_process";
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
@@ -220,4 +221,75 @@ export function probeEngineQuota(
 		status: "unsupported",
 		updatedAt: Date.now(),
 	};
+}
+
+/**
+ * 通过 `codex app-server` JSON-RPC 主动读取 `account/rateLimits/read`（超时自动清理子进程）。
+ */
+export function probeCodexQuotaRpc(executablePath = "codex", timeoutMs = 2500): Promise<EngineQuotaSnapshot | null> {
+	return new Promise((resolve) => {
+		let settled = false;
+		let buf = "";
+		let child: ReturnType<typeof spawn> | undefined;
+		const finish = (val: EngineQuotaSnapshot | null) => {
+			if (settled) return;
+			settled = true;
+			clearTimeout(timer);
+			try {
+				child?.kill("SIGKILL");
+			} catch {}
+			resolve(val);
+		};
+		const timer = setTimeout(() => finish(null), timeoutMs);
+		try {
+			child = spawn(executablePath, ["app-server"], { stdio: ["pipe", "pipe", "ignore"] });
+		} catch {
+			finish(null);
+			return;
+		}
+		child.on("error", () => finish(null));
+		child.on("exit", () => finish(null));
+		child.stdout?.on("data", (chunk: Buffer) => {
+			buf += chunk.toString("utf8");
+			const lines = buf.split("\n");
+			buf = lines.pop() ?? "";
+			for (const line of lines) {
+				if (!line.trim()) continue;
+				try {
+					const msg = JSON.parse(line) as Record<string, unknown>;
+					if (msg.id === 1 && msg.result !== undefined) {
+						child?.stdin?.write(`${JSON.stringify({ jsonrpc: "2.0", id: 2, method: "account/rateLimits/read" })}\n`);
+					} else if (msg.id === 2) {
+						const res = msg.result as Record<string, unknown> | undefined;
+						finish(res ? parseCodexRateLimits(res, Date.now()) : null);
+					}
+				} catch {}
+			}
+		});
+		child.stdin?.write(
+			`${JSON.stringify({
+				jsonrpc: "2.0",
+				id: 1,
+				method: "initialize",
+				params: { clientInfo: { name: "keel", version: "1.0.0" } },
+			})}\n`,
+		);
+	});
+}
+
+export async function probeEngineQuotaAsync(
+	engine: string,
+	opts: { codexHome?: string; agyHome?: string; refresh?: boolean; codexExecutable?: string } = {},
+): Promise<EngineQuotaSnapshot> {
+	if (engine === "codex") {
+		if (opts.refresh) {
+			const rpcSnap = await probeCodexQuotaRpc(opts.codexExecutable);
+			if (rpcSnap) return rpcSnap;
+		}
+		const local = probeCodexQuota(opts.codexHome);
+		if (local.status === "ok" || local.status === "stale") return local;
+		const rpcSnap = await probeCodexQuotaRpc(opts.codexExecutable);
+		return rpcSnap ?? local;
+	}
+	return probeEngineQuota(engine, opts);
 }

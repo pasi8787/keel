@@ -123,14 +123,25 @@ export function UsagePanel({
 						<span>
 							{t("usageQuotaTitle")} ({activeEngine})
 						</span>
-						<span style={{ color: "var(--text-faint)", fontSize: "var(--fs-10-5)" }}>
-							{quota?.status === "ok"
-								? t("cliDiscoveryStatusOk")
-								: quota?.status === "stale"
-									? t("cliDiscoveryStatusStale")
-									: quota?.status === "error"
-										? t("cliDiscoveryStatusError")
-										: t("usageQuotaUnsupported")}
+						<span style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
+							<span style={{ color: "var(--text-faint)", fontSize: "var(--fs-10-5)" }}>
+								{quota?.status === "ok"
+									? t("cliDiscoveryStatusOk")
+									: quota?.status === "stale"
+										? t("cliDiscoveryStatusStale")
+										: quota?.status === "error"
+											? t("cliDiscoveryStatusError")
+											: t("usageQuotaUnsupported")}
+							</span>
+							<button
+								type="button"
+								className="btn sm"
+								style={{ padding: "1px 6px", fontSize: "var(--fs-10-5)" }}
+								onClick={() => appSend({ type: "get_engine_quota", engine: activeEngine as never, refresh: true })}
+								title={t("refreshModels")}
+							>
+								↻
+							</button>
 						</span>
 					</div>
 					{quota && (quota.status === "ok" || quota.status === "stale") && (

@@ -196,6 +196,7 @@ export function ModelConfigModal({
 		refreshProviderResult,
 		appendBuiltinResult,
 		cloneProviderResult,
+		activeEngine,
 		onClose,
 	});
 
