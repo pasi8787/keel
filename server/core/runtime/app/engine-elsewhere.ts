@@ -5,6 +5,7 @@ import type { FrameSender } from "./core-engine.js";
 import { isOrphanAdoptionExcludedClientId, isPseudoClientId, isUnattendedClientId } from "../client-id-utils.js";
 import { isDefaultConversationTitle, sessionKeyOf } from "../../../../shared/session.js";
 import { isRunKind } from "../kernel/conversation/index.js";
+import { piSessionIdFromFile } from "./session-rows.js";
 import { conversationHasContent } from "./conversation-content.js";
 import { findMostRecentSessionFileFast } from "../session-parser.js";
 import { resolveWorkspaceSessionDir } from "../remote-workspace.js";
@@ -50,8 +51,12 @@ export function listExternalRunning(
 
 		const list = runtime.registry.list();
 		const parentIds = new Set(list.filter((c) => c.meta.parentId || !isRunKind(c.meta.kind)).map((c) => c.id));
+		// 与历史行使用同一会话 ID，避免定时任务等非 UUID 父项退化为持有方局部句柄。
 		const idByConvId = new Map(
-			list.map((c) => [c.id, c.meta.sessionFile?.match(/([0-9a-fA-F-]{36})\.jsonl$/)?.[1] ?? c.id]),
+			list.map((c) => [
+				c.id,
+				piSessionIdFromFile(c.meta.sessionFile) ?? c.meta.sessionFile?.match(/([0-9a-fA-F-]{36})\.jsonl$/)?.[1] ?? c.id,
+			]),
 		);
 
 		for (const conv of list) {
@@ -101,7 +106,7 @@ export function listExternalRunning(
 				isStreaming: streaming,
 				owner: clientId,
 				convId: conv.id,
-				sessionId: conv.meta.sessionFile?.match(/([0-9a-fA-F-]{36})\.jsonl$/)?.[1] ?? conv.id,
+				sessionId: idByConvId.get(conv.id) ?? conv.id,
 				independent: true,
 				...(exposeAsSubagentRow && conv.meta.parentId
 					? {

@@ -1,4 +1,6 @@
 import { describe, expect, it } from "vitest";
+import { listExternalRunning } from "./engine-elsewhere.js";
+import type { ClientRuntime } from "./client-runtime.js";
 import type { ServerMessage } from "../../../../shared/protocol.js";
 import type { TransportPort } from "../contracts/ports.js";
 import type { ConversationFrameFact } from "../domains/history/frame.js";
@@ -319,5 +321,65 @@ describe("持久化子代理跨端父子行（#1279）", () => {
 		expect(k1?.lineage?.parent?.id).toBe(UUID_A);
 		expect(k2?.lineage?.parent?.id).toBe(pRow.key.id);
 		expect(pRow.lineage?.childCount).toBe(2);
+	});
+});
+
+describe("跨窗口持久子会话的父行定位 (#1279)", () => {
+	const runtime = (...convs: { id: string; meta: Partial<ConversationFrameFact> }[]) =>
+		({ registry: { list: () => convs } }) as unknown as ClientRuntime;
+	const row = (id: string, sid: string, parentId?: string) => ({
+		id,
+		meta: {
+			...fact(id),
+			kind: parentId ? ("child" as const) : ("user" as const),
+			parentId,
+			sessionFile: entry(sid).sessionFile,
+		},
+	});
+	it.each([true, false])("查看端已持有父转录时，另一个窗口的子行仍挂到正确父项 (offline=%s)", (offline) => {
+		const parent = "sched-task-123456";
+		const child = "external-child-123";
+		const elsewhere = listExternalRunning(
+			{
+				runtimes: new Map([
+					["viewer", runtime(row("c-9", parent))],
+					["owner", runtime(row("c-1", parent), row("c-2", child, "c-1"))],
+				]),
+				sockets: offline ? new Map() : new Map([["owner", new Set([() => {}])]]),
+				offlineSince: new Map([["owner", Date.now()]]),
+			},
+			"viewer",
+			60000,
+		);
+		expect(elsewhere).toHaveLength(1);
+		for (const entries of [[entry(parent)], [entry(parent), entry(child, { subagentParentSessionId: parent })]]) {
+			const { transport, sent } = transportOf();
+			emitPiShadowSessionRows({ transport, cwd: PROJECT, entries, facts: [], elsewhere });
+			const rows = rowsOf(sent).rows;
+			expect(rows).toHaveLength(2);
+			expect(rows.find((r) => r.key.id !== parent)?.lineage?.parent).toEqual({ engine: "pi", id: parent });
+			expect(rows.find((r) => r.key.id === parent)?.lineage?.childCount).toBe(1);
+			expect(rows.some((r) => r.key.id === child)).toBe(true);
+		}
+	});
+	it("两个父会话离线、历史尚未补齐时，六条持久子会话分成两组，独立会话不受影响", () => {
+		const convs = [row("c-1", UUID_A), row("c-2", UUID_B), row("c-3", "user-root")];
+		for (let i = 0; i < 6; i++)
+			convs.push(row(`c-${i + 4}`, `00000000-0000-4000-8000-00000000000${i}`, i < 4 ? "c-1" : "c-2"));
+		const elsewhere = listExternalRunning(
+			{
+				runtimes: new Map([["owner", runtime(...convs)]]),
+				sockets: new Map(),
+				offlineSince: new Map([["owner", Date.now()]]),
+			},
+			"viewer",
+			60000,
+		);
+		const { transport, sent } = transportOf();
+		emitPiShadowSessionRows({ transport, cwd: PROJECT, entries: [], facts: [], elsewhere });
+		const rows = rowsOf(sent).rows;
+		expect(rows.filter((r) => !r.lineage?.parent)).toHaveLength(3);
+		expect(rows.filter((r) => r.lineage?.parent?.id === UUID_A)).toHaveLength(4);
+		expect(rows.filter((r) => r.lineage?.parent?.id === UUID_B)).toHaveLength(2);
 	});
 });
