@@ -54,4 +54,30 @@ describe("dismissConversation", () => {
 		expect(registry.has("c-1" as ConversationId)).toBe(false);
 		expect([...closed].sort()).toEqual(["c-1", "c-2", "c-3"]);
 	});
+
+	it("持久化 child 与多层嵌套子代理（含 sessionId 形式的 parentId）在 force 下也会全部关闭并通知", async () => {
+		const registry = new ConversationRegistry<Conversation>();
+		const parentSid = "11111111-1111-4111-8111-111111111111";
+		const parent = conv("c-1", { title: "父对话" });
+		const child = conv("c-child", { kind: "child", parentId: parentSid, title: "持久化子代理" });
+		const grandChild = conv("c-grand", { kind: "child", parentId: "c-child", title: "孙子代理" });
+		child.beginTurn(1_000);
+		for (const c of [parent, child, grandChild]) registry.add(c);
+		const dismissedSubs: string[] = [];
+		const closed: string[] = [];
+		const result = await dismissConversation({
+			registry,
+			now: () => 2_000,
+			conversationId: "c-1" as ConversationId,
+			closeAllSubagents: true,
+			sessionIdOf: (id) => (id === "c-1" ? parentSid : undefined),
+			closeSession: (id) => closed.push(id),
+			onSubagentDismissed: (c) => dismissedSubs.push(c.id),
+		});
+		expect(result.dismissed).toBe(true);
+		expect([...result.closedSubagents].sort()).toEqual(["c-child", "c-grand"]);
+		expect([...dismissedSubs].sort()).toEqual(["c-child", "c-grand"]);
+		expect(registry.list()).toEqual([]);
+		expect([...closed].sort()).toEqual(["c-1", "c-child", "c-grand"]);
+	});
 });

@@ -122,6 +122,8 @@ export interface WorkspaceShellProps {
 	uiChatEmpty: UiSlotEntry[];
 	uiGoalbarActions: UiSlotEntry[];
 	sidebarBarProps: Omit<BarHostProps, "item">;
+	pluginMenuAnchor: { rect: DOMRect; el: HTMLElement } | null;
+	onPluginMenuAnchorChange: (anchor: { rect: DOMRect; el: HTMLElement } | null) => void;
 	onUiAction: PluginBridge["onUiAction"];
 	renderLeftPluginSectionBody: PluginBridge["renderLeftPluginSectionBody"];
 	onPluginRunningAction: PluginBridge["onPluginRunningAction"];
@@ -265,6 +267,8 @@ export function WorkspaceShell({
 	uiChatEmpty,
 	uiGoalbarActions,
 	sidebarBarProps,
+	pluginMenuAnchor,
+	onPluginMenuAnchorChange,
 	onUiAction,
 	renderLeftPluginSectionBody,
 	onPluginRunningAction,
@@ -497,6 +501,8 @@ export function WorkspaceShell({
 				onOpenSandboxModal={() => setSandboxModalMode("create")}
 				onOpenProjectPicker={openProjectPicker}
 				isProjectPickerOpen={projectPickerOpen}
+				pluginMenuAnchor={pluginMenuAnchor}
+				onPluginMenuAnchorChange={onPluginMenuAnchorChange}
 				themes={themes}
 				theme={theme}
 				onThemeChange={switchTheme}

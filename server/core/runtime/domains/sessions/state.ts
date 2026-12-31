@@ -1,4 +1,3 @@
-import { isRunKind } from "../../kernel/conversation/kind.js";
 import type { ClientId } from "../../contracts/ids.js";
 import type { Conversation } from "../../kernel/conversation/index.js";
 import type { ConversationRegistry } from "../../kernel/conversation/index.js";
@@ -6,7 +5,7 @@ import type { TransportPort } from "../../contracts/ports.js";
 import { removeQueuedByIndexOrText } from "../../../../../shared/queue-utils.js";
 import { ComposerDraftsStore } from "../../composer-drafts.js";
 import type { QueuedPromptAttachment } from "../../../../../shared/protocol-attachments.js";
-import { resolveConversationByRowId } from "./lookup.js";
+import { hasRunningSubagentDescendant, resolveConversationByRowId, subagentDescendantsOf } from "./lookup.js";
 
 interface QueueSession {
 	clearQueue(): { steering: string[]; followUp: string[] };
@@ -27,6 +26,7 @@ export interface ConversationStateOptions {
 
 	resendSessionRows?(): void;
 	closeSession?(conversationId: string): void;
+	onSubagentDismissed?(conversation: Conversation): void;
 
 	sessionOf?(conversationId: string): QueueSession | undefined;
 
@@ -113,40 +113,17 @@ export function createConversationStateHandlers(options: ConversationStateOption
 				notice("warning", "该对话不存在或已关闭", "This conversation does not exist or is already closed");
 				return;
 			}
-			const root = parent.id;
-			const byId = new Map(options.registry.list().map((c) => [c.id, c]));
-			const inScope = (c: typeof byId extends Map<string, infer V> ? V : never): boolean => {
-				let cur = c.meta.parentId ? byId.get(c.meta.parentId) : undefined;
-				const seen = new Set<string>();
-				while (cur && !seen.has(cur.id)) {
-					if (cur.id === root) return true;
-					seen.add(cur.id);
-					cur = cur.meta.parentId ? byId.get(cur.meta.parentId) : undefined;
-				}
-				return false;
-			};
+			const descendants = subagentDescendantsOf(options.registry, parent.id, options.sessionIdOf);
 			const closedIds = new Set<string>();
-			for (const conv of [...options.registry.list()]) {
-				if (!isRunKind(conv.meta.kind)) continue;
+			for (const conv of descendants) {
 				if (conv.phase === "running") continue;
-				if (!inScope(conv)) continue;
 				// 若某已结束后代下面还有正在运行的子代理，保留该祖先容器，避免运行中子行失去父链。
-				const hasRunningDescendant = options.registry.list().some((other) => {
-					if (other.phase !== "running" || !isRunKind(other.meta.kind)) return false;
-					let cur = other.meta.parentId ? byId.get(other.meta.parentId) : undefined;
-					const seen = new Set<string>();
-					while (cur && !seen.has(cur.id)) {
-						if (cur.id === conv.id) return true;
-						seen.add(cur.id);
-						cur = cur.meta.parentId ? byId.get(cur.meta.parentId) : undefined;
-					}
-					return false;
-				});
-				if (hasRunningDescendant) continue;
+				if (hasRunningSubagentDescendant(descendants, conv.id, options.sessionIdOf)) continue;
 				closedIds.add(conv.id);
 			}
 			for (const conv of [...options.registry.list()]) {
 				if (!closedIds.has(conv.id)) continue;
+				options.onSubagentDismissed?.(conv);
 				conv.retire();
 				conv.finishRetire();
 				options.registry.remove(conv.id);

@@ -1832,9 +1832,27 @@ svg.status-spinner-right {
 	display: inline-flex;
 }
 
-@media (hover: none) {
-	.lp-row .lp-elsewhere-act {
+@media (hover: none), (pointer: coarse) {
+	.lp-row .lp-elsewhere-act,
+	.lp-row .lp-del {
 		display: inline-flex;
+	}
+	.lp-row:has(.lp-del) .session-item .conv-meta-zone > *:not(.subagents-toggle-badge) {
+		visibility: hidden;
+		display: none;
+	}
+	.lp-row:has(.lp-del) .session-item .conv-meta-zone:has(.subagents-toggle-badge) {
+		margin-right: 30px;
+	}
+	.lp-row:has(.lp-del.lp-rename) .session-item .conv-meta-zone:has(.subagents-toggle-badge) {
+		margin-right: 56px;
+	}
+	.lp-row:has(.lp-del.lp-stop) .session-item .conv-meta-zone:has(.subagents-toggle-badge) {
+		margin-right: 82px;
+	}
+	.lp-row:has(.lp-del-group) .session-item .conv-meta-zone {
+		visibility: hidden;
+		display: none;
 	}
 }
 

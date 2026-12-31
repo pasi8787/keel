@@ -16,10 +16,11 @@ export function updateUniversalPlan(
 	steps: PlanStep[],
 	activeStepId?: string | null,
 	conversationId?: string,
+	markdown?: string | null,
 ): void {
 	const targetId = conversationId || host.activeConversationId();
 	if (!targetId) return;
-	const plan = host.planStore().setPlan(targetId, steps, activeStepId, targetId);
+	const plan = host.planStore().setPlan(targetId, steps, activeStepId, targetId, markdown);
 	host.emitPlanUpdate(targetId, hasPlanContent(plan) ? plan : null);
 }
 

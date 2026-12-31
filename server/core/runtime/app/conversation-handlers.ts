@@ -3,7 +3,7 @@ import type { TransportPort } from "../contracts/ports.js";
 import type { SnapshotConversationView } from "../contracts/snapshot-view.js";
 import type { Conversation, ConversationRegistry } from "../kernel/conversation/index.js";
 import { dismissConversation, renameConversation, renameSession } from "../domains/sessions/index.js";
-import { resolveConversationByRowId } from "../domains/sessions/lookup.js";
+import { resolveConversationByRowId, subagentDescendantsOf } from "../domains/sessions/lookup.js";
 import { buildProjectScriptsFrame } from "../project-scripts.js";
 import { ownerCwdOf } from "../session-search.js";
 
@@ -33,6 +33,7 @@ export interface ConversationDispatchOptions {
 	now(): number;
 	isAllowedPath?(path: string): boolean;
 	closeSession?(conversationId: string): void;
+	onSubagentDismissed?(conversation: Conversation): void;
 
 	sessionIdOf?(conversationId: string): string | undefined;
 	terminalManagerFor?(conversationId: string | undefined): unknown;
@@ -243,8 +244,14 @@ export function createConversationDispatchHandlers(options: ConversationDispatch
 			}
 			const handleId = conversation.id;
 
-			if (options.registry.activeId() === handleId) {
-				const vacated = (await options.vacateActive?.(handleId)) ?? false;
+			const activeId = options.registry.activeId();
+			const activeWillClose =
+				activeId === handleId ||
+				(force === true &&
+					Boolean(activeId) &&
+					subagentDescendantsOf(options.registry, handleId, options.sessionIdOf).some((c) => c.id === activeId));
+			if (activeWillClose) {
+				const vacated = (await options.vacateActive?.(activeId)) ?? false;
 				if (!vacated) {
 					notice(
 						"warning",
@@ -266,6 +273,8 @@ export function createConversationDispatchHandlers(options: ConversationDispatch
 				now: () => options.now(),
 				...(options.isAllowedPath ? { isAllowedPath: options.isAllowedPath } : {}),
 				closeSession: (convId) => options.closeSession?.(convId),
+				sessionIdOf: options.sessionIdOf,
+				onSubagentDismissed: options.onSubagentDismissed,
 			});
 
 			if (res.dismissed && sessionFile && targetCwd) {

@@ -898,7 +898,7 @@ export function handlePlanAndGoalMessage(msg: ClientMessage, cs: DispatchSession
 			});
 			return true;
 		case "plan_update":
-			cs.updatePlan?.(msg.steps, msg.activeStepId, msg.conversationId);
+			cs.updatePlan?.(msg.steps, msg.activeStepId, msg.conversationId, msg.markdown);
 			return true;
 		case "plan_step_update":
 			cs.updatePlanStep?.(msg.stepId, msg.patch, msg.conversationId);

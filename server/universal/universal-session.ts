@@ -1975,8 +1975,8 @@ export class UniversalSession implements DispatchSession {
 		};
 	}
 
-	updatePlan(steps: PlanStep[], activeStepId?: string | null, conversationId?: string): void {
-		updateUniversalPlan(this.planOpsHost(), steps, activeStepId, conversationId);
+	updatePlan(steps: PlanStep[], activeStepId?: string | null, conversationId?: string, markdown?: string | null): void {
+		updateUniversalPlan(this.planOpsHost(), steps, activeStepId, conversationId, markdown);
 	}
 
 	updatePlanMarkdown(markdown: string | null, conversationId?: string): void {

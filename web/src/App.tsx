@@ -533,6 +533,8 @@ export function App() {
 		scmTab,
 		createNativeCliConversation,
 		sidebarBarProps,
+		pluginMenuAnchor,
+		setPluginMenuAnchor,
 	} = useWorkspaceNavigation({
 		chat,
 		terminal,
@@ -625,6 +627,8 @@ export function App() {
 			uiChatEmpty={uiChatEmpty}
 			uiGoalbarActions={uiGoalbarActions}
 			sidebarBarProps={sidebarBarProps}
+			pluginMenuAnchor={pluginMenuAnchor}
+			onPluginMenuAnchorChange={setPluginMenuAnchor}
 			onUiAction={onUiAction}
 			renderLeftPluginSectionBody={renderLeftPluginSectionBody}
 			onPluginRunningAction={onPluginRunningAction}

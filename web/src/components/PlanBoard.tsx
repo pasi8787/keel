@@ -114,6 +114,19 @@ export function PlanBoard({ plan, conversationId, readOnly = false }: PlanBoardP
 		});
 	};
 
+	const handleClearPlan = (e: { stopPropagation: () => void }) => {
+		e.stopPropagation();
+		if (readOnly) return;
+		setEditingId(null);
+		appSend({
+			type: "plan_update",
+			steps: [],
+			activeStepId: null,
+			markdown: null,
+			...(conversationId ? { conversationId } : {}),
+		});
+	};
+
 	return (
 		<div className={`plan-board${collapsed ? " plan-board-collapsed" : ""}`}>
 			{collapsed ? (
@@ -148,19 +161,43 @@ export function PlanBoard({ plan, conversationId, readOnly = false }: PlanBoardP
 					>
 						<FiChevronDown size={13} />
 					</button>
+					{!readOnly && (
+						<button
+							type="button"
+							className="plan-board-iconbtn plan-board-close-btn"
+							title={t("planBoardClear")}
+							aria-label={t("planBoardClear")}
+							onClick={handleClearPlan}
+						>
+							<FiX size={13} />
+						</button>
+					)}
 				</div>
 			) : (
 				<>
 					{steps.length === 0 && (
-						<button
-							type="button"
-							className="plan-board-iconbtn plan-board-collapse-fab"
-							title={t("collapseSection")}
-							aria-label={t("collapseSection")}
-							onClick={() => setCollapsed(true)}
-						>
-							<FiChevronUp size={13} />
-						</button>
+						<div className="plan-board-fab-group">
+							<button
+								type="button"
+								className="plan-board-iconbtn plan-board-collapse-fab"
+								title={t("collapseSection")}
+								aria-label={t("collapseSection")}
+								onClick={() => setCollapsed(true)}
+							>
+								<FiChevronUp size={13} />
+							</button>
+							{!readOnly && (
+								<button
+									type="button"
+									className="plan-board-iconbtn plan-board-collapse-fab"
+									title={t("planBoardClear")}
+									aria-label={t("planBoardClear")}
+									onClick={handleClearPlan}
+								>
+									<FiX size={13} />
+								</button>
+							)}
+						</div>
 					)}
 
 					{showMarkdownBody && (
@@ -204,15 +241,28 @@ export function PlanBoard({ plan, conversationId, readOnly = false }: PlanBoardP
 												<FiX size={13} />
 											</button>
 											{idx === 0 && (
-												<button
-													type="button"
-													className="plan-board-iconbtn plan-board-collapse-inline"
-													title={t("collapseSection")}
-													aria-label={t("collapseSection")}
-													onClick={() => setCollapsed(true)}
-												>
-													<FiChevronUp size={13} />
-												</button>
+												<>
+													<button
+														type="button"
+														className="plan-board-iconbtn plan-board-collapse-inline"
+														title={t("collapseSection")}
+														aria-label={t("collapseSection")}
+														onClick={() => setCollapsed(true)}
+													>
+														<FiChevronUp size={13} />
+													</button>
+													{!readOnly && (
+														<button
+															type="button"
+															className="plan-board-iconbtn plan-board-close-inline"
+															title={t("planBoardClear")}
+															aria-label={t("planBoardClear")}
+															onClick={handleClearPlan}
+														>
+															<FiX size={13} />
+														</button>
+													)}
+												</>
 											)}
 										</div>
 									);
@@ -270,15 +320,28 @@ export function PlanBoard({ plan, conversationId, readOnly = false }: PlanBoardP
 											</div>
 										)}
 										{idx === 0 && (
-											<button
-												type="button"
-												className="plan-board-iconbtn plan-board-collapse-inline"
-												title={t("collapseSection")}
-												aria-label={t("collapseSection")}
-												onClick={() => setCollapsed(true)}
-											>
-												<FiChevronUp size={13} />
-											</button>
+											<>
+												<button
+													type="button"
+													className="plan-board-iconbtn plan-board-collapse-inline"
+													title={t("collapseSection")}
+													aria-label={t("collapseSection")}
+													onClick={() => setCollapsed(true)}
+												>
+													<FiChevronUp size={13} />
+												</button>
+												{!readOnly && (
+													<button
+														type="button"
+														className="plan-board-iconbtn plan-board-close-inline"
+														title={t("planBoardClear")}
+														aria-label={t("planBoardClear")}
+														onClick={handleClearPlan}
+													>
+														<FiX size={13} />
+													</button>
+												)}
+											</>
 										)}
 									</div>
 								);

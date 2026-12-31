@@ -206,7 +206,7 @@ export function dispatchSharedConversationMessage(
 			}
 			const handlers = owner.handlers();
 			if (msg.type === "plan_update") {
-				handlers.updatePlan?.(msg.steps, msg.activeStepId, conv.id);
+				handlers.updatePlan?.(msg.steps, msg.activeStepId, conv.id, msg.markdown);
 			} else if (msg.type === "plan_step_update") {
 				handlers.updatePlanStep?.(msg.stepId, msg.patch, conv.id);
 			} else if (msg.type === "plan_step_delete") {

@@ -607,6 +607,7 @@ export type ClientMessage =
 			conversationId?: string;
 			steps: PlanStep[];
 			activeStepId?: string | null;
+			markdown?: string | null;
 	  }
 	| {
 			type: "plan_step_update";

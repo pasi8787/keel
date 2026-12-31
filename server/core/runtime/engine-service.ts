@@ -425,6 +425,7 @@ export interface DispatchSession {
 		steps: import("../../../shared/protocol.js").PlanStep[],
 		activeStepId?: string | null,
 		conversationId?: string,
+		markdown?: string | null,
 	): void;
 	setPlanMode?(enabled: boolean, conversationId?: string): Promise<void>;
 	setDelegateMode?(enabled: boolean, conversationId?: string): Promise<void>;

@@ -7,6 +7,7 @@ import {
 	isTerminal,
 	normalizeTitle,
 } from "../../kernel/conversation/index.js";
+import { hasRunningSubagentDescendant, subagentDescendantsOf } from "./lookup.js";
 
 export interface SessionAdminDeps {
 	registry: ConversationRegistry<Conversation>;
@@ -42,6 +43,8 @@ export interface DismissConversationInput extends SessionAdminDeps {
 
 	closeAllSubagents?: boolean;
 	closeSession?: (id: string) => void;
+	sessionIdOf?: (conversationId: string) => string | undefined;
+	onSubagentDismissed?(conversation: Conversation): void;
 }
 
 export interface DismissConversationResult {
@@ -105,22 +108,16 @@ function retireConversation(conversation: Conversation): void {
 }
 
 function finishedSubagentsOf(input: DismissConversationInput): Conversation[] {
-	return input.registry
-		.list()
-		.filter(
-			(conversation) =>
-				conversation.meta.kind === "subagent" &&
-				conversation.meta.parentId === input.conversationId &&
-				conversation.phase !== "running",
-		);
+	const descendants = subagentDescendantsOf(input.registry, input.conversationId, input.sessionIdOf);
+	return descendants.filter(
+		(conversation) =>
+			conversation.phase !== "running" &&
+			!hasRunningSubagentDescendant(descendants, conversation.id, input.sessionIdOf),
+	);
 }
 
 function allSubagentsOf(input: DismissConversationInput): Conversation[] {
-	return input.registry
-		.list()
-		.filter(
-			(conversation) => conversation.meta.kind === "subagent" && conversation.meta.parentId === input.conversationId,
-		);
+	return subagentDescendantsOf(input.registry, input.conversationId, input.sessionIdOf);
 }
 
 export async function dismissConversation(input: DismissConversationInput): Promise<DismissConversationResult> {
@@ -134,6 +131,7 @@ export async function dismissConversation(input: DismissConversationInput): Prom
 			? finishedSubagentsOf(input)
 			: [];
 	for (const subagent of subagents) {
+		input.onSubagentDismissed?.(subagent);
 		retireConversation(subagent);
 		input.registry.remove(subagent.id);
 		closeSession(subagent.id);

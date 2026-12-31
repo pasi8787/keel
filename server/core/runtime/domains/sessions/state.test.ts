@@ -19,6 +19,7 @@ function setup(conversations: Conversation[], sessionIds: Record<string, string>
 	const registry = new ConversationRegistry<Conversation>();
 	for (const c of conversations) registry.add(c);
 	const closed: string[] = [];
+	const dismissedSubs: string[] = [];
 	const sent: unknown[] = [];
 	let resends = 0;
 	let flushes = 0;
@@ -37,9 +38,10 @@ function setup(conversations: Conversation[], sessionIds: Record<string, string>
 			resends += 1;
 		},
 		closeSession: (id) => closed.push(id),
+		onSubagentDismissed: (c) => dismissedSubs.push(c.id),
 		sessionIdOf: (convId) => sessionIds[convId],
 	});
-	return { registry, handlers, closed, sent, counts: () => ({ resends, flushes }) };
+	return { registry, handlers, closed, dismissedSubs, sent, counts: () => ({ resends, flushes }) };
 }
 
 describe("createConversationStateHandlers.dismissFinishedSubagents", () => {
@@ -125,5 +127,16 @@ describe("持久化与嵌套已结束子代理清理（#1277）", () => {
 		const { registry, handlers } = setup([parent, child]);
 		await handlers.dismissFinishedSubagents();
 		expect(registry.has("c-2")).toBe(true);
+	});
+
+	it("child 的 parentId 为父 sessionId（UUID）时也能识别并触发 onSubagentDismissed", async () => {
+		const parentSid = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
+		const parent = conv("c-1", { kind: "user" });
+		const child = conv("c-2", { kind: "child", parentId: parentSid });
+		const { registry, handlers, closed, dismissedSubs } = setup([parent, child], { "c-1": parentSid });
+		await handlers.dismissFinishedSubagents("c-1");
+		expect(registry.has("c-2")).toBe(false);
+		expect(closed).toEqual(["c-2"]);
+		expect(dismissedSubs).toEqual(["c-2"]);
 	});
 });

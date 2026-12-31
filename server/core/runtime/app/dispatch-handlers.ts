@@ -41,6 +41,7 @@ import type { DispatchHandlers } from "../adapters/wire/index.js";
 import type { DispatchSession } from "../engine-service.js";
 import { normalizePathKey } from "../projects-schema.js";
 import { TranscriptHealthStore } from "../transcript-health-store.js";
+import { getSubagentLedger } from "../subagent-ledger.js";
 import { queueSessionOf } from "../adapters/sdk/queue-requeue.js";
 import { createPromptEntry } from "./prompt-entry.js";
 import { dispatchToDelegate } from "./delegate-dispatch.js";
@@ -99,6 +100,29 @@ export function createDispatchHandlers(runtime: DispatchRuntime): DispatchAssemb
 		cwd: () => runtime.registry.activeConv()?.meta.cwd ?? runtime.cwd,
 	});
 
+	const onSubagentDismissed = (conv: Conversation): void => {
+		const dataDir = runtime.options.stateStore?.()?.dataDir;
+		if (!dataDir) return;
+		try {
+			const now = runtime.options.clock.now();
+			getSubagentLedger(dataDir).upsert({
+				runId: conv.id,
+				parentRunId: conv.meta.parentId ?? "",
+				cwd: conv.meta.cwd,
+				type: conv.meta.kind ?? "subagent",
+				title: conv.meta.title,
+				prompt: "",
+				state: "dismissed",
+				createdAt: conv.meta.createdAt,
+				finishedAt: now,
+				updatedAt: now,
+				bootId: "",
+				persisted: !conv.ephemeral,
+				...(conv.meta.sessionFile ? { sessionFile: conv.meta.sessionFile } : {}),
+			});
+		} catch {}
+	};
+
 	const conversations = createConversationStateHandlers({
 		clientId: runtime.options.clientId,
 		registry: runtime.registry,
@@ -112,6 +136,7 @@ export function createDispatchHandlers(runtime: DispatchRuntime): DispatchAssemb
 			if (!runtime.isDisposed()) runtime.optionalFrames()?.resendSessionRows?.();
 		},
 		closeSession: (convId) => runtime.options.sessions?.close(convId),
+		onSubagentDismissed,
 		removeQueued: (kind, text, index, id) => runtime.removeQueued(kind, text, index, id),
 		sessionOf: (convId) => queueSessionOf(runtime.options.sessions?.get(convId)?.session),
 		sessionIdOf: (convId) => runtime.options.sessions?.get(convId)?.sessionId,
@@ -189,6 +214,7 @@ export function createDispatchHandlers(runtime: DispatchRuntime): DispatchAssemb
 		now: () => runtime.options.clock.now(),
 		...(runtime.options.isAllowedPath ? { isAllowedPath: runtime.options.isAllowedPath } : {}),
 		closeSession: (id) => runtime.options.sessions?.close(id),
+		onSubagentDismissed,
 		sessionIdOf: (convId) => runtime.options.sessions?.get(convId)?.sessionId,
 		terminalManagerFor: (id) => runtime.options.terminalManagerFor?.(id ?? runtime.registry.activeId()),
 		abortActive: async () => {

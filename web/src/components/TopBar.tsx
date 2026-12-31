@@ -126,6 +126,8 @@ interface TopBarProps {
 
 	onOpenProjectPicker: () => void;
 	isProjectPickerOpen?: boolean;
+	pluginMenuAnchor?: { rect: DOMRect; el: HTMLElement } | null;
+	onPluginMenuAnchorChange?: (anchor: { rect: DOMRect; el: HTMLElement } | null) => void;
 }
 
 export function TopBar({
@@ -157,6 +159,8 @@ export function TopBar({
 	onOpenSandboxModal,
 	onOpenProjectPicker,
 	isProjectPickerOpen = false,
+	pluginMenuAnchor: controlledPluginMenuAnchor,
+	onPluginMenuAnchorChange,
 }: TopBarProps) {
 	const { locale, setLocale, t, packs } = useI18n();
 
@@ -164,7 +168,22 @@ export function TopBar({
 	const bgTasks = useBgTasks(chat.state?.messages, chat.state?.conversationId);
 	const [topbarMenuOpen, setTopbarMenuOpen] = useState(false);
 	const [browserPanelOpen, setBrowserPanelOpen] = useState(false);
-	const [pluginMenuAnchor, setPluginMenuAnchor] = useState<{ rect: DOMRect; el: HTMLElement } | null>(null);
+	const [internalPluginMenuAnchor, setInternalPluginMenuAnchor] = useState<{
+		rect: DOMRect;
+		el: HTMLElement;
+	} | null>(null);
+	const isControlledPluginMenu = onPluginMenuAnchorChange !== undefined;
+	const pluginMenuAnchor = isControlledPluginMenu ? (controlledPluginMenuAnchor ?? null) : internalPluginMenuAnchor;
+	const setPluginMenuAnchor = (
+		next:
+			| { rect: DOMRect; el: HTMLElement }
+			| null
+			| ((prev: { rect: DOMRect; el: HTMLElement } | null) => { rect: DOMRect; el: HTMLElement } | null),
+	) => {
+		const resolved = typeof next === "function" ? next(pluginMenuAnchor) : next;
+		if (isControlledPluginMenu) onPluginMenuAnchorChange(resolved);
+		else setInternalPluginMenuAnchor(resolved);
+	};
 	const capabilities = useEngineCapabilities();
 	const supportsEphemeral = Boolean(capabilities.ephemeralChat !== false);
 	const cwdClickTimerRef = useRef<number | null>(null);

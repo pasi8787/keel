@@ -51,16 +51,23 @@
 	font-variant-numeric: tabular-nums;
 }
 
-.plan-board-mini-expand {
+.plan-board-mini-expand,
+.plan-board-close-btn {
 	flex: none;
 	padding: 2px;
 }
 
-.plan-board-collapse-fab {
+.plan-board-fab-group {
 	position: absolute;
 	top: 6px;
 	right: 8px;
 	z-index: 1;
+	display: inline-flex;
+	align-items: center;
+	gap: 2px;
+}
+
+.plan-board-collapse-fab {
 	opacity: 0.35;
 	transition:
 		opacity 0.15s ease,
@@ -83,15 +90,19 @@
 	}
 }
 
-.plan-board-collapse-inline {
+.plan-board-collapse-inline,
+.plan-board-close-inline {
 	flex: none;
 	opacity: 0.45;
 }
 .plan-board:hover .plan-board-collapse-inline,
-.plan-board-collapse-inline:focus-visible {
+.plan-board:hover .plan-board-close-inline,
+.plan-board-collapse-inline:focus-visible,
+.plan-board-close-inline:focus-visible {
 	opacity: 0.85;
 }
-.plan-board-collapse-inline:hover {
+.plan-board-collapse-inline:hover,
+.plan-board-close-inline:hover {
 	opacity: 1;
 }
 

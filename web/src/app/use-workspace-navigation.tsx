@@ -653,6 +653,8 @@ export function useWorkspaceNavigation({
 		else pushNotice("error", t("nativeCliCreateFailed"));
 	};
 
+	const [pluginMenuAnchor, setPluginMenuAnchor] = useState<{ rect: DOMRect; el: HTMLElement } | null>(null);
+
 	const sidebarBarProps: BarHostProps = {
 		chat,
 		view,
@@ -671,6 +673,9 @@ export function useWorkspaceNavigation({
 		onOpenSandboxModal: openSandboxCreateModal,
 		onOpenProjectPicker: openProjectPicker,
 		isProjectPickerOpen: projectPickerOpen,
+		onOpenPluginMenu: (el) =>
+			setPluginMenuAnchor((prev) => (prev?.el === el ? null : { rect: el.getBoundingClientRect(), el })),
+		isPluginMenuOpen: pluginMenuAnchor !== null,
 		onUiAction,
 		zenMode,
 		onToggleZenMode: toggleZenMode,
@@ -694,5 +699,7 @@ export function useWorkspaceNavigation({
 		scmTab,
 		createNativeCliConversation,
 		sidebarBarProps,
+		pluginMenuAnchor,
+		setPluginMenuAnchor,
 	};
 }

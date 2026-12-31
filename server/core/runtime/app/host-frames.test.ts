@@ -6,6 +6,7 @@ import type { ElsewhereRunning, ServerMessage, SessionRow } from "../../../../sh
 import type { SettingsStorePort } from "../contracts/settings-store.js";
 import type { ConversationFrameFact } from "../domains/history/frame.js";
 import { buildClientFrames } from "./host-frames.js";
+import { getSubagentLedger, resetSubagentLedgersForTests } from "../subagent-ledger.js";
 import type { ClientRuntime } from "./client-runtime.js";
 
 const tempDirs: string[] = [];
@@ -67,7 +68,10 @@ function setup() {
 		}),
 		activeConversationId: () => activeId || undefined,
 	} as unknown as ClientRuntime;
+	const dataDir = join(root, "data");
+	mkdirSync(dataDir, { recursive: true });
 	const stateStore = {
+		dataDir,
 		isSessionPinned: (_cwd: string, file: string) => pinned.has(file),
 	} as unknown as SettingsStorePort;
 	const frames = buildClientFrames({
@@ -81,6 +85,7 @@ function setup() {
 	return {
 		project,
 		sessions,
+		dataDir,
 		sent,
 		frames,
 		pinned,
@@ -314,5 +319,42 @@ describe("buildClientFrames · list_sessions requestId 回执", () => {
 		frames.resendSessionRows!();
 		const resent = frameOf(sent, "session_rows");
 		expect(resent.rows.map((r) => r.key.id)).toEqual(["22222222-2222-4222-8222-222222222222"]);
+	});
+
+	it("台账标记 dismissed 的持久化子代理，resendSessionRows 与 refreshSessions 都不再推回前端", async () => {
+		resetSubagentLedgersForTests();
+		const { project, sessions, dataDir, sent, frames } = setup();
+		const childUuid = "33333333-3333-4333-8333-333333333333";
+		const parentFile = join(sessions, "parent.jsonl");
+		const childFile = join(sessions, `${childUuid}.jsonl`);
+		writePiTranscript(parentFile, UUID_A, project, "父会话", 1_700_000_000_000);
+		writePiTranscript(childFile, childUuid, project, "已关闭子代理", 1_700_000_010_000);
+
+		await frames.refreshSessionsFor!(project);
+		expect(frameOf(sent, "session_rows").rows.map((r) => r.key.id)).toHaveLength(2);
+
+		getSubagentLedger(dataDir).upsert({
+			runId: "sub-1",
+			parentRunId: "c-1",
+			cwd: project,
+			type: "child",
+			title: "已关闭子代理",
+			prompt: "",
+			state: "dismissed",
+			createdAt: 1_700_000_010_000,
+			updatedAt: 1_700_000_020_000,
+			bootId: "",
+			persisted: true,
+			sessionFile: childFile,
+		});
+
+		sent.length = 0;
+		frames.resendSessionRows!();
+		expect(frameOf(sent, "session_rows").rows.map((r) => r.key.id)).toEqual([UUID_A]);
+
+		sent.length = 0;
+		await frames.refreshSessionsFor!(project);
+		expect(frameOf(sent, "session_rows").rows.map((r) => r.key.id)).toEqual([UUID_A]);
+		resetSubagentLedgersForTests();
 	});
 });

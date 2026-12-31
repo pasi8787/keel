@@ -13,6 +13,8 @@ import type { TerminalHost } from "../domains/terminals/index.js";
 import type { ClientFrames, ClientRuntime } from "./client-runtime.js";
 import { emitPiShadowSessionRows } from "./session-rows.js";
 import { normalizePathKey } from "../projects-schema.js";
+import { getSubagentLedger } from "../subagent-ledger.js";
+import { sessionIdFromSessionFile } from "../subagent-link.js";
 
 export function buildClientFrames(opts: {
 	transport: TransportPort;
@@ -41,17 +43,46 @@ export function buildClientFrames(opts: {
 			return pending === fact.completionPending ? fact : { ...fact, completionPending: pending };
 		});
 	};
+	const dismissedSubagentFilter = (
+		entries: readonly HistoryEntry[],
+		facts: readonly ReturnType<typeof liveFacts>[number][],
+	): readonly HistoryEntry[] => {
+		const dataDir = stateStore.dataDir;
+		if (!dataDir) return entries;
+		const ledger = getSubagentLedger(dataDir);
+		const dismissedIds = new Set<string>();
+		const dismissedFiles = new Set<string>();
+		for (const rec of ledger.list()) {
+			if (rec.state !== "dismissed") continue;
+			dismissedIds.add(rec.runId.trim().toLowerCase());
+			if (rec.sessionFile) {
+				dismissedFiles.add(normalizePathKey(rec.sessionFile));
+				const sid = sessionIdFromSessionFile(rec.sessionFile);
+				if (sid) dismissedIds.add(sid.trim().toLowerCase());
+			}
+		}
+		if (dismissedIds.size === 0 && dismissedFiles.size === 0) return entries;
+		const liveIds = new Set(facts.map((f) => f.id.trim().toLowerCase()));
+		const liveFiles = new Set(facts.map((f) => (f.sessionFile ? normalizePathKey(f.sessionFile) : "")).filter(Boolean));
+		return entries.filter((entry) => {
+			const eid = entry.id.trim().toLowerCase();
+			const efile = normalizePathKey(entry.sessionFile);
+			if (liveIds.has(eid) || (efile && liveFiles.has(efile))) return true;
+			return !dismissedIds.has(eid) && !(efile && dismissedFiles.has(efile));
+		});
+	};
 	const emitSessionRows = (scan: {
 		cwd: string;
 		entries: readonly HistoryEntry[];
 		hasMore: boolean;
 		requestId?: string;
 	}): void => {
+		const facts = liveFacts();
 		emitPiShadowSessionRows({
 			transport,
 			cwd: scan.cwd,
-			entries: scan.entries,
-			facts: liveFacts(),
+			entries: dismissedSubagentFilter(scan.entries, facts),
+			facts,
 			isPinned,
 			...(scan.hasMore ? { hasMore: true } : {}),
 			elsewhere: runtime.options.elsewhere?.() ?? [],
@@ -61,6 +92,11 @@ export function buildClientFrames(opts: {
 	const runScan = async (targetCwd: string, limit: number): Promise<void> => {
 		const { root, matchCwd } = runtime.historyScanFor(targetCwd);
 		if (!root) return;
+		if (stateStore.dataDir) {
+			await getSubagentLedger(stateStore.dataDir)
+				.ready()
+				.catch(() => {});
+		}
 
 		const generation = runtime.beginSessionScan(targetCwd);
 		const result = await refreshSessions({

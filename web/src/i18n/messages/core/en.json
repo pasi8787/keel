@@ -622,6 +622,7 @@
 	"planBoardFailed": "Failed",
 	"planBoardEditStep": "Edit step",
 	"planBoardDeleteStep": "Delete step",
+	"planBoardClear": "Close and clear plan",
 	"planBoardStepTitlePlaceholder": "Step title…",
 	"placeholderPlanMode": "Plan mode: research and planning only — code writes will be blocked…",
 	"placeholderQuestionSupplement": "Add a note to your answer…",

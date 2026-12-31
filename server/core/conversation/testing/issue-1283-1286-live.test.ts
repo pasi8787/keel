@@ -301,6 +301,16 @@ describe.runIf(ENABLED)(ENABLED ? "Issue #1283-#1286 真 Chrome 端到端全覆�
 			})
 			.toBe(true);
 		expect(await viewerPage.locator(".plan-board-row").count()).toBe(1);
+
+		// 7) 点击任务看板关闭按钮直接清空任务
+		const clearBtn = viewerPage
+			.locator('.plan-board button[title*="清空"], .plan-board button[title*="clear plan"]')
+			.first();
+		await clearBtn.waitFor({ state: "visible", timeout: 5_000 });
+		await clearBtn.click();
+		await expect
+			.poll(async () => (await viewerPage.locator(".plan-board").count()) === 0, { timeout: 10_000 })
+			.toBe(true);
 	}, 120_000);
 
 	it("Pi 停止生成并重新加载历史投影后，编辑最新提问重问成功不报找不到消息（#1285）", async () => {
