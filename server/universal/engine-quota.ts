@@ -123,9 +123,97 @@ function probeCodexQuota(codexHome = join(homedir(), ".codex")): EngineQuotaSnap
 	}
 }
 
-export function probeEngineQuota(engine: string, opts: { codexHome?: string } = {}): EngineQuotaSnapshot {
+export function parseAgyQuota(raw: unknown, updatedAt = Date.now()): EngineQuotaSnapshot | null {
+	if (!raw || typeof raw !== "object") return null;
+	const rec = raw as Record<string, unknown>;
+	const quotaObj = (rec.quota && typeof rec.quota === "object" ? rec.quota : rec) as Record<string, unknown>;
+	const pools: EngineQuotaPool[] = [];
+	const remaining = clampPercent(
+		quotaObj.remaining_percent ?? quotaObj.remainingPercent ?? quotaObj.percentRemaining ?? quotaObj.remaining,
+	);
+	if (remaining !== undefined) {
+		pools.push({
+			label: typeof quotaObj.label === "string" ? quotaObj.label : "Quota",
+			remainingPercent: remaining,
+			...(typeof quotaObj.window === "string" ? { windowLabel: quotaObj.window } : {}),
+			...(parseResetTimestamp(quotaObj.reset_at ?? quotaObj.resetAt)
+				? { resetAt: parseResetTimestamp(quotaObj.reset_at ?? quotaObj.resetAt) }
+				: {}),
+		});
+	}
+	if (Array.isArray(quotaObj.pools)) {
+		for (const item of quotaObj.pools) {
+			if (!item || typeof item !== "object") continue;
+			const p = item as Record<string, unknown>;
+			const pct = clampPercent(p.remaining_percent ?? p.remainingPercent ?? p.remaining);
+			if (pct === undefined) continue;
+			pools.push({
+				label: typeof p.label === "string" && p.label ? p.label : "Pool",
+				remainingPercent: pct,
+				...(typeof p.windowLabel === "string" ? { windowLabel: p.windowLabel } : {}),
+				...(parseResetTimestamp(p.reset_at ?? p.resetAt)
+					? { resetAt: parseResetTimestamp(p.reset_at ?? p.resetAt) }
+					: {}),
+			});
+		}
+	}
+	const creditsVal =
+		typeof rec.credits === "number" && Number.isFinite(rec.credits)
+			? rec.credits
+			: rec.credits &&
+				  typeof rec.credits === "object" &&
+				  typeof (rec.credits as Record<string, unknown>).remaining === "number"
+				? ((rec.credits as Record<string, unknown>).remaining as number)
+				: undefined;
+	if (pools.length === 0 && creditsVal === undefined) return null;
+	const stale = Date.now() - updatedAt > STALE_AFTER_MS;
+	return {
+		engine: "agy",
+		status: stale ? "stale" : "ok",
+		...(pools[0] ? { primary: pools[0] } : {}),
+		...(pools.length > 0 ? { pools } : {}),
+		...(creditsVal !== undefined ? { credits: { label: "Credits", remaining: creditsVal } } : {}),
+		updatedAt,
+	};
+}
+
+function probeAgyQuota(agyHome?: string): EngineQuotaSnapshot {
+	const candidates = agyHome
+		? [join(agyHome, "quota.json"), join(agyHome, "status.json")]
+		: [
+				join(homedir(), ".antigravity", "quota.json"),
+				join(homedir(), ".antigravity", "status.json"),
+				join(homedir(), ".gemini", "antigravity", "quota.json"),
+				join(homedir(), ".gemini", "antigravity", "status.json"),
+			];
+	for (const file of candidates) {
+		if (!existsSync(file)) continue;
+		try {
+			const st = statSync(file);
+			const parsed = JSON.parse(readFileSync(file, "utf8")) as unknown;
+			const snap = parseAgyQuota(parsed, st.mtimeMs);
+			if (snap) return snap;
+		} catch (err) {
+			return {
+				engine: "agy",
+				status: "error",
+				updatedAt: Date.now(),
+				error: err instanceof Error ? err.message : String(err),
+			};
+		}
+	}
+	return { engine: "agy", status: "unsupported", updatedAt: Date.now() };
+}
+
+export function probeEngineQuota(
+	engine: string,
+	opts: { codexHome?: string; agyHome?: string } = {},
+): EngineQuotaSnapshot {
 	if (engine === "codex") {
 		return probeCodexQuota(opts.codexHome);
+	}
+	if (engine === "agy") {
+		return probeAgyQuota(opts.agyHome);
 	}
 	return {
 		engine,

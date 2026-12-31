@@ -48,4 +48,17 @@ describe("engine-quota", () => {
 		const piQuota = probeEngineQuota("pi");
 		expect(piQuota.status).toBe("unsupported");
 	});
+
+	it("probeEngineQuota 支持读取 Antigravity 本地 quota.json 与 credits", () => {
+		const agyHome = mkdtempSync(join(tmpdir(), "keel-agy-quota-"));
+		dirs.push(agyHome);
+		writeFileSync(
+			join(agyHome, "quota.json"),
+			JSON.stringify({ quota: { remainingPercent: 82, label: "Pro" }, credits: 120 }),
+		);
+		const agyQuota = probeEngineQuota("agy", { agyHome });
+		expect(agyQuota.status).toBe("ok");
+		expect(agyQuota.primary?.remainingPercent).toBe(82);
+		expect(agyQuota.credits?.remaining).toBe(120);
+	});
 });

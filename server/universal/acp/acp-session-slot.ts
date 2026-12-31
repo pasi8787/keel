@@ -9,6 +9,32 @@ export type AcpSessionReleaseReason =
 	"abort" | "dispose" | "connection-lost" | "idle-reap" | "replay-end" | "superseded";
 
 export const ACP_SUBAGENT_STALE_MS = 15 * 60_000;
+export const ACP_DEFAULT_MAX_IDLE_SLOTS = 16;
+
+/**
+ * 全局 ACP 空闲槽位 LRU 追踪器（#1180 P1）：超过上限时淘汰最久未使用的空闲槽位，避免常驻子进程无限增长。
+ */
+export class AcpSlotLruTracker {
+	private readonly touchedAt = new Map<string, number>();
+
+	constructor(readonly maxIdleSlots = ACP_DEFAULT_MAX_IDLE_SLOTS) {}
+
+	touch(slotKey: string, now = Date.now()): void {
+		this.touchedAt.delete(slotKey);
+		this.touchedAt.set(slotKey, now);
+	}
+
+	remove(slotKey: string): void {
+		this.touchedAt.delete(slotKey);
+	}
+
+	pickEvictable(isIdle: (slotKey: string) => boolean): string[] {
+		if (this.maxIdleSlots <= 0) return [];
+		const idleKeys = Array.from(this.touchedAt.keys()).filter(isIdle);
+		const overflow = idleKeys.length - this.maxIdleSlots;
+		return overflow > 0 ? idleKeys.slice(0, overflow) : [];
+	}
+}
 
 export function isLiveAcpSubagent(
 	info: AgentSubagentInfo,
