@@ -100,14 +100,26 @@ export class AcpSessionSlot {
 		else this.subagentCancel.delete(sessionId);
 	}
 
-	liveChildSessions(now = Date.now()): string[] {
+	liveChildSessions(now = Date.now(), staleAfterMs = ACP_SUBAGENT_STALE_MS): string[] {
 		const live: string[] = [];
 		for (const [sessionId, info] of this.subagentInfo) {
-			if (isLiveAcpSubagent(info, this.subagentSeenAt.get(sessionId) ?? Number.NEGATIVE_INFINITY, now)) {
+			if (isLiveAcpSubagent(info, this.subagentSeenAt.get(sessionId) ?? Number.NEGATIVE_INFINITY, now, staleAfterMs)) {
 				live.push(sessionId);
 			}
 		}
 		return live;
+	}
+
+	staleChildSessions(now = Date.now(), staleAfterMs = ACP_SUBAGENT_STALE_MS): string[] {
+		const stale: string[] = [];
+		for (const [sessionId, info] of this.subagentInfo) {
+			if (info.replaying) continue;
+			const state = info.state?.state;
+			if (state && state !== "running" && state !== "requires_action") continue;
+			const seenAt = this.subagentSeenAt.get(sessionId) ?? Number.NEGATIVE_INFINITY;
+			if (now - seenAt >= staleAfterMs) stale.push(sessionId);
+		}
+		return stale;
 	}
 
 	clearChildren(): void {
