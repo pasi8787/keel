@@ -1,18 +1,7 @@
-import {
-	createReadStream,
-	createWriteStream,
-	existsSync,
-	mkdirSync,
-	readFileSync,
-	readdirSync,
-	rmSync,
-	statSync,
-} from "node:fs";
+import { createReadStream, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync } from "node:fs";
 import { createHash } from "node:crypto";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
-import { pipeline } from "node:stream/promises";
-import { createZstdDecompress } from "node:zlib";
 import * as tar from "tar";
 import { checkArchiveEntryPath, checkArchiveEntryType } from "./runtime-manifest.js";
 
@@ -238,19 +227,22 @@ export async function extractRuntimeArchive(options: {
 	archivePath: string;
 	targetDir: string;
 	expected?: { size: number; sha256: string };
+	preverified?: boolean;
 }): Promise<ExtractResult> {
-	const { archivePath, targetDir, expected } = options;
+	const { archivePath, targetDir, expected, preverified } = options;
 	let size: number;
 	try {
 		size = statSync(archivePath).size;
 	} catch {
 		return { ok: false, code: "corrupt", reason: `归档不存在：${archivePath}` };
 	}
-	if (expected) {
+	if (expected && !preverified) {
 		if (size !== expected.size)
 			return { ok: false, code: "corrupt", reason: `归档大小 ${size} ≠ 清单 ${expected.size}` };
 		const digest = await sha256File(archivePath);
 		if (digest !== expected.sha256) return { ok: false, code: "corrupt", reason: "归档 sha256 与清单不一致" };
+	} else if (expected && size !== expected.size) {
+		return { ok: false, code: "corrupt", reason: `归档大小 ${size} ≠ 清单 ${expected.size}` };
 	}
 	if (existsSync(targetDir) && readdirSync(targetDir).length > 0) {
 		return { ok: false, code: "busy", reason: `目标目录已存在且非空：${targetDir}` };
@@ -259,11 +251,10 @@ export async function extractRuntimeArchive(options: {
 	let files = 0;
 
 	const violations: string[] = [];
-	const tmpTar = `${targetDir}.tmp-${process.pid}.tar`;
 	try {
-		await pipeline(createReadStream(archivePath), createZstdDecompress(), createWriteStream(tmpTar));
+		// tar@8 natively streams zstd decompression directly into targetDir without intermediate .tar disk I/O
 		await tar.x({
-			file: tmpTar,
+			file: archivePath,
 			cwd: targetDir,
 			filter: (entryPath, entry) => {
 				const pathVerdict = checkArchiveEntryPath(entryPath);
@@ -284,8 +275,6 @@ export async function extractRuntimeArchive(options: {
 	} catch (error) {
 		rmSync(targetDir, { recursive: true, force: true });
 		return { ok: false, code: "corrupt", reason: (error as Error).message };
-	} finally {
-		rmSync(tmpTar, { force: true });
 	}
 	if (violations.length > 0) {
 		rmSync(targetDir, { recursive: true, force: true });

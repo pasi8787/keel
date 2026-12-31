@@ -10,11 +10,8 @@
  * - 公钥为空 = 一律拒绝（fail closed）。壳里没内置公钥就不该有更新能力。
  */
 
-import { createHash } from "node:crypto";
-import { createWriteStream, existsSync, mkdirSync, readdirSync, renameSync, rmSync, statSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, renameSync, rmSync, statSync } from "node:fs";
 import { join } from "node:path";
-import { Readable } from "node:stream";
-import { pipeline } from "node:stream/promises";
 import {
 	checkRuntimeCompatibility,
 	parseRuntimeManifest,
@@ -27,6 +24,7 @@ import {
 	type RuntimeErrorCode,
 } from "./runtime-manifest.js";
 import { extractRuntimeArchive } from "./runtime-store.js";
+import { downloadFileResilient } from "./chunked-download.js";
 
 export type RuntimeUpdaterPhase =
 	| "disabled"
@@ -177,10 +175,28 @@ export function createRuntimeUpdater(options: RuntimeUpdaterOptions): RuntimeUpd
 		}
 	};
 
-	async function fetchText(url: string): Promise<string> {
-		const response = await fetchImpl(url, { redirect: "follow" });
-		if (!response.ok) throw new Error(`${url} 返回 HTTP ${response.status}`);
-		return await response.text();
+	async function fetchText(url: string, maxAttempts = 3): Promise<string> {
+		let lastError: unknown;
+		for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+			try {
+				const response = await fetchImpl(url, { redirect: "follow" });
+				if (!response.ok) {
+					const err = new Error(`${url} 返回 HTTP ${response.status}`);
+					if ((response.status >= 500 || response.status === 429) && attempt < maxAttempts) {
+						lastError = err;
+						await new Promise((resolve) => setTimeout(resolve, 150 * attempt));
+						continue;
+					}
+					throw err;
+				}
+				return await response.text();
+			} catch (error) {
+				lastError = error;
+				if (attempt >= maxAttempts) throw error;
+				await new Promise((resolve) => setTimeout(resolve, 150 * attempt));
+			}
+		}
+		throw lastError;
 	}
 
 	return {
@@ -200,14 +216,19 @@ export function createRuntimeUpdater(options: RuntimeUpdaterOptions): RuntimeUpd
 			publish({ type: "checking" });
 			const task = (async () => {
 				try {
-					const manifestText = await fetchText(joinFeed(options.feedUrl!, `${manifestBase}.json`));
-					let signature = "";
-					try {
-						signature = (await fetchText(joinFeed(options.feedUrl!, `${manifestBase}.sig`))).trim();
-					} catch (error) {
-						fail("manifest", `签名文件拿不到：${(error as Error).message}`);
+					const [manifestText, sigResult] = await Promise.all([
+						fetchText(joinFeed(options.feedUrl!, `${manifestBase}.json`)),
+						fetchText(joinFeed(options.feedUrl!, `${manifestBase}.sig`)).then(
+							(text) => ({ ok: true as const, value: text.trim() }),
+							(error) => ({ ok: false as const, error }),
+						),
+					]);
+					if (!sigResult.ok) {
+						const msg = sigResult.error instanceof Error ? sigResult.error.message : String(sigResult.error);
+						fail("manifest", `签名文件拿不到：${msg}`);
 						return false;
 					}
+					const signature = sigResult.value;
 					if (
 						!verifyManifestSignature({ manifestText, signatureBase64: signature, publicKeyPem: options.publicKeyPem })
 					) {
@@ -270,40 +291,48 @@ export function createRuntimeUpdater(options: RuntimeUpdaterOptions): RuntimeUpd
 			try {
 				mkdirSync(base, { recursive: true });
 				rmSync(stagingDir, { recursive: true, force: true });
-				const response = await fetchImpl(core.url, { redirect: "follow", signal: abort.signal });
-				if (!response.ok || !response.body) throw new RuntimeUpdateError("feed", `下载失败：HTTP ${response.status}`);
-				const total = core.size || Number(response.headers.get("content-length") ?? 0) || 0;
-				const hash = createHash("sha256");
-				let transferred = 0;
-				let lastEmit = 0;
-				const body = Readable.fromWeb(response.body as Parameters<typeof Readable.fromWeb>[0]);
-				body.on("data", (chunk: Buffer) => {
-					transferred += chunk.length;
-					hash.update(chunk);
-					const now = Date.now();
-
-					if (now - lastEmit > 120) {
-						lastEmit = now;
-						publish({
-							type: "progress",
-							transferred,
-							total,
-							percent: total > 0 ? Math.min(100, Math.round((transferred / total) * 100)) : 0,
-						});
+				let result;
+				try {
+					result = await downloadFileResilient({
+						url: core.url,
+						destPath: archivePath,
+						expectedSize: core.size,
+						hashAlgorithm: "sha256",
+						hashEncoding: "hex",
+						signal: abort.signal,
+						fetchImpl: fetchImpl as typeof fetch,
+						onProgress: (p) => {
+							publish({
+								type: "progress",
+								transferred: p.transferred,
+								total: p.total,
+								percent: p.percent,
+							});
+						},
+					});
+				} catch (err) {
+					if (err instanceof Error && /^HTTP \d+/.test(err.message)) {
+						throw new RuntimeUpdateError("feed", `下载失败：${err.message}`);
 					}
-				});
-				await pipeline(body, createWriteStream(archivePath));
+					throw err;
+				}
 
 				const size = statSync(archivePath).size;
 				if (size !== core.size) throw new RuntimeUpdateError("corrupt", `归档大小 ${size} ≠ 清单 ${core.size}`);
-				const digest = hash.digest("hex");
-				if (digest !== core.sha256) throw new RuntimeUpdateError("corrupt", "归档 sha256 与清单不一致");
+				if (result.digest !== core.sha256) throw new RuntimeUpdateError("corrupt", "归档 sha256 与清单不一致");
 				publish({ type: "progress", transferred: size, total: size, percent: 100 });
 
-				const extracted = await extract({
+				const extractFn = extract as (opts: {
+					archivePath: string;
+					targetDir: string;
+					expected?: { size: number; sha256: string };
+					preverified?: boolean;
+				}) => ReturnType<typeof extractRuntimeArchive>;
+				const extracted = await extractFn({
 					archivePath,
 					targetDir: stagingDir,
 					expected: { size: core.size, sha256: core.sha256 },
+					preverified: extract === extractRuntimeArchive,
 				});
 				if (!extracted.ok) {
 					fail(extracted.code, extracted.reason);

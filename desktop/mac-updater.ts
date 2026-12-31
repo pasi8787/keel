@@ -1,9 +1,7 @@
 import { execFile, spawn } from "node:child_process";
-import { createHash } from "node:crypto";
 import {
 	accessSync,
 	constants,
-	createWriteStream,
 	existsSync,
 	mkdirSync,
 	readdirSync,
@@ -13,10 +11,9 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
-import { pipeline } from "node:stream/promises";
-import { Readable } from "node:stream";
 // @ts-expect-error js-yaml has no bundled type declarations in devDependencies
 import yaml from "js-yaml";
+import { downloadFileResilient } from "./chunked-download.js";
 import { normalizeVersion, type UpdaterAdapter } from "./updater.js";
 
 export const MAC_QUIT_INSTALL_WAIT_SECONDS = 120;
@@ -190,6 +187,7 @@ export function buildMacQuitInstallScript(options: {
 		`  exit 1`,
 		`fi`,
 		`rm -rf "$BACKUP" "$CLEANUP" 2>/dev/null || true`,
+		`xattr -dr com.apple.quarantine "$TARGET" 2>/dev/null || true`,
 		`open -n "$TARGET" || true`,
 		`rm -f "$0" 2>/dev/null || true`,
 		"",
@@ -334,39 +332,79 @@ export function createMacSelfUpdaterAdapter(options: MacSelfUpdaterOptions): Upd
 			emit("checking-for-update");
 			try {
 				let info: MacLatestFeedInfo | null = null;
-				let lastError: unknown = null;
-				for (const base of feedCandidates) {
+				const checkOne = async (
+					base: string,
+					signal?: AbortSignal,
+				): Promise<{ base: string; info: MacLatestFeedInfo; etag: string | null }> => {
 					const feedUrl = joinFeedUrl(base, "latest-mac.yml");
+					const headers: Record<string, string> = {};
+					if (cachedEtag && cachedFeed && base === activeFeedBase) {
+						headers["if-none-match"] = cachedEtag;
+					}
+					const res = await fetch(feedUrl, {
+						signal: signal ? AbortSignal.any([signal, AbortSignal.timeout(10_000)]) : AbortSignal.timeout(10_000),
+						headers,
+					});
+					if (res.status === 304 && cachedFeed) {
+						return { base, info: cachedFeed, etag: cachedEtag };
+					}
+					if (!res.ok) {
+						throw new Error(`HttpError: ${res.status} fetching ${feedUrl}`);
+					}
+					const ymlText = await res.text();
+					const parsed = parseLatestMacYml(ymlText, options.arch ?? process.arch);
+					return { base, info: parsed, etag: res.headers.get("etag") };
+				};
+
+				if (feedCandidates.length === 1) {
+					const winner = await checkOne(feedCandidates[0]!);
+					activeFeedBase = winner.base;
+					cachedEtag = winner.etag;
+					cachedFeed = winner.info;
+					info = winner.info;
+				} else {
+					const controllers = feedCandidates.map(() => new AbortController());
+					let settled = false;
 					try {
-						const headers: Record<string, string> = {};
-						if (cachedEtag && cachedFeed && base === activeFeedBase) {
-							headers["if-none-match"] = cachedEtag;
-						}
-						const res = await fetch(feedUrl, {
-							signal: AbortSignal.timeout(10_000),
-							headers,
-						});
-						if (res.status === 304 && cachedFeed) {
-							info = cachedFeed;
-							break;
-						}
-						if (!res.ok) {
-							throw new Error(`HttpError: ${res.status} fetching ${feedUrl}`);
-						}
-						const ymlText = await res.text();
-						info = parseLatestMacYml(ymlText, options.arch ?? process.arch);
-						activeFeedBase = base;
-						const nextEtag = res.headers.get("etag");
-						cachedEtag = nextEtag;
-						cachedFeed = info;
-						break;
-					} catch (err) {
-						lastError = err;
-						log(`[mac-updater] check failed on ${base}: ${(err as Error).message}`);
+						const winner = await Promise.any(
+							feedCandidates.map(async (base, index) => {
+								if (index > 0) {
+									await new Promise<void>((resolveDelay) => {
+										const t = setTimeout(resolveDelay, 80);
+										controllers[index]!.signal.addEventListener(
+											"abort",
+											() => {
+												clearTimeout(t);
+												resolveDelay();
+											},
+											{ once: true },
+										);
+									});
+								}
+								if (settled || controllers[index]!.signal.aborted) throw new Error("aborted");
+								try {
+									return await checkOne(base, controllers[index]!.signal);
+								} catch (err) {
+									log(`[mac-updater] check failed on ${base}: ${(err as Error).message}`);
+									throw err;
+								}
+							}),
+						);
+						settled = true;
+						for (const c of controllers) c.abort();
+						activeFeedBase = winner.base;
+						cachedEtag = winner.etag;
+						cachedFeed = winner.info;
+						info = winner.info;
+					} catch (aggregate) {
+						settled = true;
+						for (const c of controllers) c.abort();
+						const errors = aggregate instanceof AggregateError ? aggregate.errors : [aggregate];
+						throw errors[0] ?? new Error("未能获取 latest-mac.yml");
 					}
 				}
 				if (!info) {
-					throw lastError ?? new Error("未能获取 latest-mac.yml");
+					throw new Error("未能获取 latest-mac.yml");
 				}
 				latestFeed = info;
 				if (compareSemver(info.version, options.currentVersion) > 0) {
@@ -404,7 +442,7 @@ export function createMacSelfUpdaterAdapter(options: MacSelfUpdaterOptions): Upd
 			mkdirSync(extractDir, { recursive: true });
 			stagingDir = workDir;
 
-			const zipUrl = joinFeedUrl(activeFeedBase, latestFeed.file.url);
+			const downloadBases = [activeFeedBase, ...feedCandidates.filter((b) => b !== activeFeedBase)];
 			const zipPath = join(workDir, "update.zip");
 			const controller = new AbortController();
 			activeAbort = controller;
@@ -416,36 +454,41 @@ export function createMacSelfUpdaterAdapter(options: MacSelfUpdaterOptions): Upd
 			}
 
 			try {
-				const res = await fetch(zipUrl, { signal: controller.signal });
-				if (!res.ok || !res.body) {
-					throw new Error(`HttpError: ${res.status} downloading ${zipUrl}`);
-				}
-				const totalBytes = Number.parseInt(res.headers.get("content-length") ?? "", 10) || latestFeed.file.size || 0;
-				const hash = createHash("sha512");
-				let transferred = 0;
-				let lastReport = Date.now();
-				let lastBytes = 0;
-
-				const reader = Readable.fromWeb(res.body as unknown as import("node:stream/web").ReadableStream<Uint8Array>);
-				reader.on("data", (chunk: Buffer) => {
-					hash.update(chunk);
-					transferred += chunk.length;
-					const now = Date.now();
-					if (now - lastReport >= 250 || (totalBytes > 0 && transferred >= totalBytes)) {
-						const dt = Math.max(0.05, (now - lastReport) / 1000);
-						const bps = Math.round((transferred - lastBytes) / dt);
-						const percent = totalBytes > 0 ? Math.min(100, (transferred / totalBytes) * 100) : 0;
-						emit("download-progress", { percent, transferred, total: totalBytes, bytesPerSecond: bps });
-						lastReport = now;
-						lastBytes = transferred;
+				let downloadedDigest: string | null = null;
+				let lastDownloadErr: unknown = null;
+				for (const base of downloadBases) {
+					const zipUrl = joinFeedUrl(base, latestFeed.file.url);
+					try {
+						const res = await downloadFileResilient({
+							url: zipUrl,
+							destPath: zipPath,
+							expectedSize: latestFeed.file.size,
+							hashAlgorithm: "sha512",
+							hashEncoding: "base64",
+							signal: controller.signal,
+							onProgress: (p) => {
+								emit("download-progress", {
+									percent: p.percent,
+									transferred: p.transferred,
+									total: p.total,
+									bytesPerSecond: p.bytesPerSecond,
+								});
+							},
+						});
+						downloadedDigest = res.digest;
+						activeFeedBase = base;
+						lastDownloadErr = null;
+						break;
+					} catch (err) {
+						if (controller.signal.aborted) throw err;
+						lastDownloadErr = err;
+						log(`[mac-updater] download failed on ${base}: ${(err as Error).message}`);
 					}
-				});
+				}
+				if (lastDownloadErr) throw lastDownloadErr;
 
-				await pipeline(reader, createWriteStream(zipPath), { signal: controller.signal });
-
-				const digest = hash.digest("base64");
-				if (digest !== latestFeed.file.sha512) {
-					throw new Error(`更新包 sha512 校验失败（期望 ${latestFeed.file.sha512}，实际 ${digest}）`);
+				if (downloadedDigest !== latestFeed.file.sha512) {
+					throw new Error(`更新包 sha512 校验失败（期望 ${latestFeed.file.sha512}，实际 ${downloadedDigest}）`);
 				}
 
 				await runDittoExtract(zipPath, extractDir);

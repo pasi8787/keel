@@ -1,7 +1,7 @@
 import { createHash, timingSafeEqual } from "node:crypto";
 import { compareVersions as compareLoose, parseSemver } from "./version-compare.mjs";
 import { createWriteStream, existsSync, realpathSync } from "node:fs";
-import { mkdtemp, readFile, rm, stat } from "node:fs/promises";
+import { chmod, mkdir, mkdtemp, readdir, readFile, rename, rm, stat } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { delimiter, dirname, isAbsolute, join, resolve } from "node:path";
 import { Readable, Transform } from "node:stream";
@@ -22,6 +22,7 @@ const MAX_METADATA_BYTES = 10 * 1024 * 1024;
 const MAX_TARBALL_BYTES = 512 * 1024 * 1024;
 const METADATA_TIMEOUT_MS = 20_000;
 const DOWNLOAD_TIMEOUT_MS = 180_000;
+const STALL_TIMEOUT_MS = 15_000;
 const NPM_TIMEOUT_MS = 10 * 60_000;
 const VERSION_PATTERN =
 	/^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(-[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?(?:\+[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?$/;
@@ -127,7 +128,7 @@ export function compareVersions(left, right) {
 	return compareLoose(left, right);
 }
 
-async function fetchMetadata(requestedVersion, fetchImpl, timeoutMs) {
+async function fetchMetadataOnce(requestedVersion, fetchImpl, timeoutMs) {
 	const controller = new AbortController();
 	const timer = setTimeout(() => controller.abort(), timeoutMs);
 	try {
@@ -139,11 +140,13 @@ async function fetchMetadata(requestedVersion, fetchImpl, timeoutMs) {
 			headers: { accept: "application/json", "user-agent": "keel-cli-upgrade/1" },
 		});
 		if (!response.ok) {
-			throw new CliUpgradeError(
+			const error = new CliUpgradeError(
 				requestedVersion
 					? `Official npm registry does not provide ${PACKAGE_NAME}@${requestedVersion} (HTTP ${response.status})`
 					: `Official npm registry lookup failed (HTTP ${response.status})`,
 			);
+			error.retryable = response.status >= 500 || response.status === 429;
+			throw error;
 		}
 		const raw = await response.text();
 		if (Buffer.byteLength(raw) > MAX_METADATA_BYTES) throw new CliUpgradeError("Official npm metadata is too large");
@@ -161,10 +164,26 @@ async function fetchMetadata(requestedVersion, fetchImpl, timeoutMs) {
 		return { version: metadata.version, tarball: metadata.dist.tarball, integrity: metadata.dist.integrity, url };
 	} catch (error) {
 		if (error instanceof CliUpgradeError) throw error;
-		throw new CliUpgradeError(`Cannot resolve the version from the official npm registry: ${error.message}`);
+		const wrapped = new CliUpgradeError(`Cannot resolve the version from the official npm registry: ${error.message}`);
+		wrapped.retryable = true;
+		throw wrapped;
 	} finally {
 		clearTimeout(timer);
 	}
+}
+
+async function fetchMetadata(requestedVersion, fetchImpl, timeoutMs, maxAttempts = 3) {
+	let lastError;
+	for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+		try {
+			return await fetchMetadataOnce(requestedVersion, fetchImpl, timeoutMs);
+		} catch (error) {
+			lastError = error;
+			if (!error?.retryable || attempt >= maxAttempts) throw error;
+			await new Promise((resolveDelay) => setTimeout(resolveDelay, 150 * attempt));
+		}
+	}
+	throw lastError;
 }
 
 function integrityAlgorithm(integrity) {
@@ -178,50 +197,6 @@ function integrityAlgorithm(integrity) {
 	const algorithm = priority.find((candidate) => algorithms.has(candidate));
 	if (!algorithm) throw new CliUpgradeError("Official npm metadata uses an unsupported integrity algorithm");
 	return algorithm;
-}
-
-async function downloadVerifiedTarball({ url, integrity, directory, fetchImpl, timeoutMs, maxBytes }) {
-	const controller = new AbortController();
-	const timer = setTimeout(() => controller.abort(), timeoutMs);
-	const file = join(directory, `${PACKAGE_NAME}.tgz`);
-	let size = 0;
-	try {
-		const response = await fetchImpl(url, {
-			signal: controller.signal,
-			headers: { accept: "application/octet-stream", "user-agent": "keel-cli-upgrade/1" },
-		});
-		if (!response.ok) throw new Error(`HTTP ${response.status}`);
-		const declaredSize = Number(response.headers.get("content-length"));
-		if (Number.isFinite(declaredSize) && declaredSize > maxBytes) throw new Error("package exceeds the size limit");
-		if (!response.body) throw new Error("empty response body");
-		const algorithm = integrityAlgorithm(integrity);
-		const expected = integrity
-			.split(/\s+/)
-			.find((token) => token.startsWith(`${algorithm}-`))
-			.slice(algorithm.length + 1);
-		const hash = createHash(algorithm);
-		const guard = new Transform({
-			transform(chunk, _encoding, callback) {
-				size += chunk.length;
-				if (size > maxBytes) {
-					callback(new Error("package exceeds the size limit"));
-					return;
-				}
-				hash.update(chunk);
-				callback(null, chunk);
-			},
-		});
-		await pipeline(Readable.fromWeb(response.body), guard, createWriteStream(file, { flags: "wx", mode: 0o600 }));
-		const actual = hash.digest("base64");
-		const expectedBuffer = Buffer.from(expected, "base64");
-		const actualBuffer = Buffer.from(actual, "base64");
-		if (expectedBuffer.length === 0 || !timingSafeEqual(expectedBuffer, actualBuffer)) {
-			throw new Error("integrity verification failed");
-		}
-		return file;
-	} finally {
-		clearTimeout(timer);
-	}
 }
 
 async function defaultRunProcess(options) {
@@ -276,6 +251,309 @@ export function samePackageRoot(left, right, realpathImpl = realpathSync) {
 	return process.platform === "win32" ? a.toLowerCase() === b.toLowerCase() : a === b;
 }
 
+function stableEqual(left, right) {
+	if (Object.is(left, right)) return true;
+	if (left === null || right === null || typeof left !== "object" || typeof right !== "object") return false;
+	if (Array.isArray(left) !== Array.isArray(right)) return false;
+	if (Array.isArray(left)) {
+		if (left.length !== right.length) return false;
+		for (let i = 0; i < left.length; i++) {
+			if (!stableEqual(left[i], right[i])) return false;
+		}
+		return true;
+	}
+	const leftKeys = Object.keys(left).filter((k) => left[k] !== undefined);
+	const rightKeys = Object.keys(right).filter((k) => right[k] !== undefined);
+	if (leftKeys.length !== rightKeys.length) return false;
+	for (const key of leftKeys) {
+		if (!Object.prototype.hasOwnProperty.call(right, key)) return false;
+		if (!stableEqual(left[key], right[key])) return false;
+	}
+	return true;
+}
+
+function canFastSwapPackages(installedPkg, nextPkg) {
+	if (!installedPkg || !nextPkg) return false;
+	if (nextPkg.name !== PACKAGE_NAME || !VERSION_PATTERN.test(nextPkg.version ?? "")) return false;
+	const fields = [
+		"dependencies",
+		"optionalDependencies",
+		"peerDependencies",
+		"peerDependenciesMeta",
+		"overrides",
+		"bin",
+		"os",
+		"cpu",
+		"engines",
+		"bundleDependencies",
+		"bundledDependencies",
+	];
+	for (const field of fields) {
+		if (!stableEqual(installedPkg[field], nextPkg[field])) return false;
+	}
+	if ((installedPkg.scripts?.postinstall ?? null) !== (nextPkg.scripts?.postinstall ?? null)) return false;
+	return true;
+}
+
+async function tryFastTarballUpgrade({
+	tarball,
+	packageRoot,
+	installed,
+	expectedVersion,
+	execPath,
+	env,
+	runProcessImpl,
+	log,
+}) {
+	const nodeModulesDir = join(packageRoot, "node_modules");
+	if (!existsSync(nodeModulesDir)) return { ok: false, reason: "no-node-modules" };
+
+	let tarMod;
+	try {
+		tarMod = await import("tar");
+	} catch {
+		return { ok: false, reason: "tar-unavailable" };
+	}
+
+	const parentDir = dirname(packageRoot);
+	const suffix = `${process.pid}-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+	const stageDir = join(parentDir, `.keel-upgrade-stage-${suffix}`);
+	const backupDir = join(parentDir, `.keel-upgrade-bak-${suffix}`);
+	let movedNodeModules = false;
+	let backedUpOld = false;
+	let swappedNew = false;
+
+	try {
+		await mkdir(stageDir, { recursive: true, mode: 0o755 });
+	} catch {
+		return { ok: false, reason: "parent-not-writable" };
+	}
+
+	try {
+		await tarMod.x({ file: tarball, cwd: stageDir, strip: 1 });
+
+		const nextPkg = await readInstalledPackage(stageDir);
+		if (!nextPkg || nextPkg.version !== expectedVersion || !canFastSwapPackages(installed, nextPkg)) {
+			return { ok: false, reason: "manifest-changed" };
+		}
+
+		// Atomic transaction: move node_modules -> backup old -> promote stage
+		await rename(nodeModulesDir, join(stageDir, "node_modules"));
+		movedNodeModules = true;
+
+		await rename(packageRoot, backupDir);
+		backedUpOld = true;
+
+		await rename(stageDir, packageRoot);
+		swappedNew = true;
+
+		const postinstallPath = join(packageRoot, "bin", "postinstall.mjs");
+		if (existsSync(postinstallPath)) {
+			const postRes = await runProcessImpl({
+				cmd: execPath,
+				args: [postinstallPath],
+				cwd: packageRoot,
+				env,
+				timeoutMs: 30_000,
+				maxBytes: 1024 * 1024,
+			});
+			if (postRes.code !== 0 || postRes.spawnError || postRes.timedOut) {
+				log(`Warning: postinstall exited with ${postRes.code ?? "error"}`);
+			}
+		}
+
+		await rm(backupDir, { recursive: true, force: true }).catch(() => {});
+		// Ensure bin scripts are executable on POSIX
+		if (process.platform !== "win32" && nextPkg.bin) {
+			const bins = typeof nextPkg.bin === "string" ? [nextPkg.bin] : Object.values(nextPkg.bin);
+			await Promise.all(
+				bins
+					.filter((rel) => typeof rel === "string" && rel.length > 0)
+					.map((rel) => chmod(join(packageRoot, rel), 0o755).catch(() => {})),
+			);
+		}
+		// Sweep any stale upgrade temp directories left by previous crashed runs
+		const entries = await readdir(parentDir, { withFileTypes: true }).catch(() => []);
+		await Promise.all(
+			entries
+				.filter(
+					(e) =>
+						e.isDirectory() && (e.name.startsWith(".keel-upgrade-stage-") || e.name.startsWith(".keel-upgrade-bak-")),
+				)
+				.map((e) => rm(join(parentDir, e.name), { recursive: true, force: true }).catch(() => {})),
+		);
+		return { ok: true };
+	} catch (error) {
+		// Rollback transaction in reverse order
+		if (!swappedNew) {
+			if (backedUpOld && !existsSync(packageRoot)) {
+				await rename(backupDir, packageRoot).catch(() => {});
+			}
+			if (movedNodeModules && !existsSync(nodeModulesDir) && existsSync(join(stageDir, "node_modules"))) {
+				await rename(join(stageDir, "node_modules"), nodeModulesDir).catch(() => {});
+			}
+		}
+		return { ok: false, reason: error instanceof Error ? error.message : String(error) };
+	} finally {
+		if (!swappedNew) {
+			await rm(stageDir, { recursive: true, force: true }).catch(() => {});
+		}
+		await rm(backupDir, { recursive: true, force: true }).catch(() => {});
+	}
+}
+
+async function fetchRaceResponse(sources, metadata, fetchImpl, timeoutMs, log) {
+	if (sources.length === 1) {
+		const source = sources[0];
+		const url = tarballUrlFor(source, metadata.tarball);
+		log(`Downloading from ${source} ...`);
+		const controller = new AbortController();
+		const timer = setTimeout(() => controller.abort(), timeoutMs);
+		try {
+			const response = await fetchImpl(url, {
+				signal: controller.signal,
+				headers: { accept: "application/octet-stream", "user-agent": "keel-cli-upgrade/1" },
+			});
+			if (!response.ok) throw new Error(`HTTP ${response.status}`);
+			if (!response.body) throw new Error("empty response body");
+			return { source, url, response, controller, timer };
+		} catch (error) {
+			clearTimeout(timer);
+			throw Object.assign(error instanceof Error ? error : new Error(String(error)), { failedSource: source });
+		}
+	}
+
+	const controllers = sources.map(() => new AbortController());
+	const timers = [];
+	const staggerMs = 80;
+	let settled = false;
+
+	const attemptSource = async (source, index) => {
+		if (index > 0) {
+			await new Promise((resolveDelay) => {
+				const t = setTimeout(resolveDelay, staggerMs);
+				controllers[index].signal.addEventListener(
+					"abort",
+					() => {
+						clearTimeout(t);
+						resolveDelay();
+					},
+					{ once: true },
+				);
+			});
+		}
+		if (settled || controllers[index].signal.aborted) throw new Error("aborted");
+		const url = tarballUrlFor(source, metadata.tarball);
+		if (index === 0) log(`Downloading from ${source} ...`);
+		const timer = setTimeout(() => controllers[index].abort(), timeoutMs);
+		timers.push(timer);
+		try {
+			const response = await fetchImpl(url, {
+				signal: controllers[index].signal,
+				headers: { accept: "application/octet-stream", "user-agent": "keel-cli-upgrade/1" },
+			});
+			if (!response.ok) throw new Error(`HTTP ${response.status}`);
+			if (!response.body) throw new Error("empty response body");
+			return { source, url, response, controller: controllers[index], timer, index };
+		} catch (error) {
+			clearTimeout(timer);
+			throw Object.assign(error instanceof Error ? error : new Error(String(error)), { failedSource: source });
+		}
+	};
+
+	try {
+		const winner = await Promise.any(sources.map((source, index) => attemptSource(source, index)));
+		settled = true;
+		for (let i = 0; i < controllers.length; i++) {
+			if (i !== winner.index) controllers[i].abort();
+		}
+		if (winner.index !== 0) {
+			log(`Switched to fastest mirror: ${winner.source}`);
+		}
+		return winner;
+	} catch (aggregate) {
+		settled = true;
+		for (const t of timers) clearTimeout(t);
+		const errors = aggregate instanceof AggregateError ? aggregate.errors : [aggregate];
+		for (const err of errors) {
+			if (err?.failedSource) log(`  unavailable (${err.failedSource}): ${err.message}`);
+		}
+		throw new CliUpgradeError("All download sources failed; the existing installation was not replaced");
+	}
+}
+
+async function downloadWinnerToVerifiedTarball({
+	winner,
+	integrity,
+	directory,
+	maxBytes,
+	stallTimeoutMs = STALL_TIMEOUT_MS,
+}) {
+	const { response, controller, timer } = winner;
+	const file = join(directory, `${PACKAGE_NAME}.tgz`);
+	let size = 0;
+	let stallTimer = null;
+	const resetStall = () => {
+		if (stallTimer !== null) clearTimeout(stallTimer);
+		if (stallTimeoutMs > 0 && Number.isFinite(stallTimeoutMs)) {
+			stallTimer = setTimeout(() => controller.abort(), stallTimeoutMs);
+		}
+	};
+	resetStall();
+	try {
+		const declaredSize = Number(response.headers.get("content-length"));
+		if (Number.isFinite(declaredSize) && declaredSize > maxBytes) throw new Error("package exceeds the size limit");
+		const algorithm = integrityAlgorithm(integrity);
+		const expected = integrity
+			.split(/\s+/)
+			.find((token) => token.startsWith(`${algorithm}-`))
+			.slice(algorithm.length + 1);
+		const hash = createHash(algorithm);
+		const guard = new Transform({
+			transform(chunk, _encoding, callback) {
+				resetStall();
+				size += chunk.length;
+				if (size > maxBytes) {
+					callback(new Error("package exceeds the size limit"));
+					return;
+				}
+				hash.update(chunk);
+				callback(null, chunk);
+			},
+		});
+		await pipeline(Readable.fromWeb(response.body), guard, createWriteStream(file, { flags: "wx", mode: 0o600 }));
+		const actual = hash.digest("base64");
+		const expectedBuffer = Buffer.from(expected, "base64");
+		const actualBuffer = Buffer.from(actual, "base64");
+		if (expectedBuffer.length === 0 || !timingSafeEqual(expectedBuffer, actualBuffer)) {
+			throw new Error("integrity verification failed");
+		}
+		return file;
+	} catch (error) {
+		controller.abort();
+		throw error;
+	} finally {
+		if (stallTimer !== null) clearTimeout(stallTimer);
+		clearTimeout(timer);
+	}
+}
+
+function inferGlobalNpmPaths(selfRoot) {
+	const absSelf = resolve(selfRoot);
+	const modDir = dirname(absSelf);
+	if (absSelf.endsWith(join("node_modules", PACKAGE_NAME))) {
+		const parent = dirname(modDir);
+		const prefix =
+			process.platform !== "win32" && parent.endsWith(`${delimiter === ":" ? "/lib" : "\\lib"}`)
+				? dirname(parent)
+				: parent;
+		if (isAbsolute(prefix) && isAbsolute(modDir)) {
+			return { prefix, globalRoot: modDir };
+		}
+	}
+	return null;
+}
+
 export async function runCliUpgrade(options = {}) {
 	const {
 		cwd = process.cwd(),
@@ -297,20 +575,41 @@ export async function runCliUpgrade(options = {}) {
 
 	await assertUpgradeDirectory(cwd);
 	const npmCli = resolveNpmCli(execPath, exists, env.npm_execpath);
-	let configuredRegistry = null;
-	try {
-		configuredRegistry = normalizeRegistry(
-			await npmValue(runProcessImpl, npmCli, ["config", "get", "registry"], cwd, execPath, env),
-		);
-	} catch (error) {
-		log(`Warning: ${error.message}; falling back to the official registry for downloads.`);
+	const selfRoot = deps.selfRoot ?? DEFAULT_SELF_ROOT;
+	const inferred = !deps.runProcess ? inferGlobalNpmPaths(selfRoot) : null;
+	const envRegistry = !deps.runProcess && env.npm_config_registry ? env.npm_config_registry : null;
+
+	let registryPromise;
+	if (envRegistry) {
+		try {
+			registryPromise = Promise.resolve({ ok: true, value: normalizeRegistry(envRegistry) });
+		} catch (error) {
+			registryPromise = Promise.resolve({ ok: false, error });
+		}
+	} else {
+		registryPromise = npmValue(runProcessImpl, npmCli, ["config", "get", "registry"], cwd, execPath, env)
+			.then((val) => ({ ok: true, value: normalizeRegistry(val) }))
+			.catch((error) => ({ ok: false, error }));
 	}
-	const prefix = await npmValue(runProcessImpl, npmCli, ["prefix", "-g"], cwd, execPath, env);
-	const globalRoot = await npmValue(runProcessImpl, npmCli, ["root", "-g"], cwd, execPath, env);
+
+	const [registryResult, prefix, globalRoot] = await Promise.all([
+		registryPromise,
+		inferred
+			? Promise.resolve(inferred.prefix)
+			: npmValue(runProcessImpl, npmCli, ["prefix", "-g"], cwd, execPath, env),
+		inferred
+			? Promise.resolve(inferred.globalRoot)
+			: npmValue(runProcessImpl, npmCli, ["root", "-g"], cwd, execPath, env),
+	]);
+	let configuredRegistry = null;
+	if (registryResult.ok) {
+		configuredRegistry = registryResult.value;
+	} else {
+		log(`Warning: ${registryResult.error.message}; falling back to the official registry for downloads.`);
+	}
 	if (!isAbsolute(prefix) || !isAbsolute(globalRoot))
 		throw new CliUpgradeError("npm returned a non-absolute global path");
 	const packageRoot = join(globalRoot, PACKAGE_NAME);
-	const selfRoot = deps.selfRoot ?? DEFAULT_SELF_ROOT;
 	if (!samePackageRoot(selfRoot, packageRoot, deps.realpath ?? realpathSync)) {
 		throw new CliUpgradeError(
 			`Refusing to upgrade: this CLI is running from ${selfRoot}, not the global installation (${packageRoot}). ` +
@@ -318,9 +617,11 @@ export async function runCliUpgrade(options = {}) {
 				`Upgrade using your installation method (for a directory install, run \`npm i ${PACKAGE_NAME}@${requestedVersion ?? "latest"}\` in that directory).`,
 		);
 	}
-	const installed = await readInstalledPackage(packageRoot);
+	const [installed, metadata] = await Promise.all([
+		readInstalledPackage(packageRoot),
+		fetchMetadata(requestedVersion, fetchImpl, timeoutMs),
+	]);
 	const effectiveCurrent = installed?.version ?? currentVersion;
-	const metadata = await fetchMetadata(requestedVersion, fetchImpl, timeoutMs);
 	const sources = registryChain(configuredRegistry);
 	const command = `npm install --global --prefix ${JSON.stringify(prefix)} ${PACKAGE_NAME}@${metadata.version}`;
 
@@ -359,27 +660,64 @@ export async function runCliUpgrade(options = {}) {
 	}
 
 	const temporaryDirectories = [];
+	const remainingSources = [...sources];
+	const canFastPath =
+		(deps.allowFastPath === true || (!deps.runProcess && deps.allowFastPath !== false)) && installed !== null;
 	try {
-		for (const source of sources) {
+		while (remainingSources.length > 0) {
 			const directory = await mkdtemp(join(temporaryRoot(), "keel-upgrade-"));
 			temporaryDirectories.push(directory);
-			const url = tarballUrlFor(source, metadata.tarball);
-			log(`Downloading from ${source} ...`);
+			const winner = await fetchRaceResponse(
+				remainingSources,
+				metadata,
+				fetchImpl,
+				deps.downloadTimeoutMs ?? DOWNLOAD_TIMEOUT_MS,
+				log,
+			);
 			let tarball;
 			try {
-				tarball = await downloadVerifiedTarball({
-					url,
+				tarball = await downloadWinnerToVerifiedTarball({
+					winner,
 					integrity: metadata.integrity,
 					directory,
-					fetchImpl,
-					timeoutMs: deps.downloadTimeoutMs ?? DOWNLOAD_TIMEOUT_MS,
 					maxBytes: deps.maxTarballBytes ?? MAX_TARBALL_BYTES,
 				});
 			} catch (error) {
-				log(`  unavailable: ${error.message}`);
+				log(`  unavailable (${winner.source}): ${error.message}`);
+				const idx = remainingSources.indexOf(winner.source);
+				if (idx !== -1) remainingSources.splice(idx, 1);
 				continue;
 			}
 			log("Integrity verified. Installing ...");
+			if (canFastPath) {
+				const fast = await tryFastTarballUpgrade({
+					tarball,
+					packageRoot,
+					installed,
+					expectedVersion: metadata.version,
+					execPath,
+					env,
+					runProcessImpl,
+					log,
+				});
+				if (fast.ok) {
+					log(
+						`Upgraded ${PACKAGE_NAME} to ${metadata.version} (fast-path). Run keel restart to restart a running instance.`,
+					);
+					return {
+						dryRun: false,
+						changed: true,
+						fastPath: true,
+						currentVersion: effectiveCurrent,
+						...metadata,
+						sources,
+						prefix,
+						packageRoot,
+						source: winner.source,
+					};
+				}
+				log(`Fast-path skipped (${fast.reason}); running full npm install ...`);
+			}
 			const result = await runProcessImpl({
 				cmd: execPath,
 				args: [
@@ -389,7 +727,8 @@ export async function runCliUpgrade(options = {}) {
 					"--prefix",
 					prefix,
 					"--registry",
-					source,
+					winner.source,
+					"--prefer-offline",
 					"--no-audit",
 					"--no-fund",
 					"--package-lock=false",
@@ -429,7 +768,7 @@ export async function runCliUpgrade(options = {}) {
 				sources,
 				prefix,
 				packageRoot,
-				source,
+				source: winner.source,
 			};
 		}
 	} finally {

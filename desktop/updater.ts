@@ -584,6 +584,7 @@ export function createUpdaterController(options: UpdaterControllerOptions): Upda
 	};
 	const initialDelay = options.initialCheckDelayMs ?? 15_000;
 	const interval = options.checkIntervalMs ?? 6 * 60 * 60 * 1000;
+	const retryBaseMs = Math.min(5 * 60 * 1000, interval);
 	const maxInterval = options.maxCheckIntervalMs ?? 24 * 60 * 60 * 1000;
 
 	const prefs: UpdaterPrefs = { ...DEFAULT_UPDATER_PREFS, ...options.loadPrefs?.() };
@@ -646,7 +647,7 @@ export function createUpdaterController(options: UpdaterControllerOptions): Upda
 				pendingTimer = null;
 				void controller.check({ manual: false }).finally(() => {
 					if (disposed || !timersRunning) return;
-					const wait = failures === 0 ? interval : Math.min(interval * 2 ** failures, maxInterval);
+					const wait = failures === 0 ? interval : Math.min(retryBaseMs * 2 ** (failures - 1), maxInterval);
 					scheduleNext(wait);
 				});
 			},
