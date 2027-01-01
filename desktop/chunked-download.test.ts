@@ -136,7 +136,9 @@ describe("downloadFileResilient", () => {
 			destPath,
 			hashAlgorithm: "sha256",
 			hashEncoding: "hex",
-			stallTimeoutMs: 60,
+			// 看门狗窗口要留够：CI/并行跑全量时事件循环会被压住，60ms 会把「第二趟正常响应」
+			// 也误判成卡死，于是 attempts 变成 3（用例本意是「卡一次、重试一次」）。
+			stallTimeoutMs: 300,
 			maxRetriesPerChunk: 2,
 			fetchImpl,
 		});
@@ -175,7 +177,7 @@ describe("downloadFileResilient", () => {
 			destPath,
 			hashAlgorithm: "sha256",
 			hashEncoding: "hex",
-			stallTimeoutMs: 60,
+			stallTimeoutMs: 300,
 			maxRetriesPerChunk: 1,
 			fetchImpl,
 		});
