@@ -83,35 +83,48 @@ jobs:
         run: npm ci --no-audit --no-fund
 
       - name: Verify version to publish
+        id: verify
         shell: bash
         env:
           # 给了 tag 就必须和 package.json 对齐；没给 tag（从分支手动发）就以 package.json 为准
           RELEASE_TAG: ${{ inputs.tag }}
         run: |
+          set -euo pipefail
           PKG_VER=$(node -p "require('./package.json').version")
-          if [ -z "${RELEASE_TAG}" ]; then
+          if [ -n "${RELEASE_TAG}" ]; then
+            TAG_VER="${RELEASE_TAG#v}"
+            if [ "$TAG_VER" != "$PKG_VER" ]; then
+              echo "Tag $RELEASE_TAG ($TAG_VER) != package.json version ($PKG_VER)"
+              exit 1
+            fi
+            echo "tag ${RELEASE_TAG} 与 package.json 版本一致：${PKG_VER}"
+          else
             echo "从 ${GITHUB_REF_NAME} 发 package.json 里的版本：${PKG_VER}（不推 tag，只发 npm）"
-            exit 0
           fi
-          TAG_VER="${RELEASE_TAG#v}"
-          if [ "$TAG_VER" != "$PKG_VER" ]; then
-            echo "Tag $RELEASE_TAG ($TAG_VER) != package.json version ($PKG_VER)"
-            exit 1
+          # 幂等：该版本已在 npm 上就跳过发布。补打 tag 出桌面包（npm 已先手动发过）时，
+          # tag 触发的这一轮不该因为「版本已存在」红掉；半途失败的发布也可以靠它重跑。
+          if npm view "keel-agent@${PKG_VER}" version >/dev/null 2>&1; then
+            echo "keel-agent@${PKG_VER} 已在 npm 上，跳过发布（只出其它产物）"
+            echo "skip_publish=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "skip_publish=false" >> "$GITHUB_OUTPUT"
           fi
-          echo "tag ${RELEASE_TAG} 与 package.json 版本一致：${PKG_VER}"
 
       - uses: actions/download-artifact@v4
+        if: steps.verify.outputs.skip_publish != 'true'
         with:
           name: win-desktop-codec
           path: bin
 
       - name: Build release & pack normalized tarball
+        if: steps.verify.outputs.skip_publish != 'true'
         run: |
           npm run build:release
           npm run verify:device-p2p
           npm run pack:npm -- --pack-destination release/npm
 
       - name: Publish to npm via OIDC Trusted Publishing
+        if: steps.verify.outputs.skip_publish != 'true'
         shell: bash
         run: |
           shopt -s nullglob

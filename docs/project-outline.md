@@ -196,6 +196,8 @@ npm run ship:npm -- --dry-run   # 只看计划，不动文件
 
 真要在本地出桌面/手机包：`npm run release:local`（`--skip-desktop` / `--skip-mobile` 可挑）；要整条 CI 链路：`npm run ship:npm -- --tag` 或直接推 `v*` tag。
 
+**补打 tag 出桌面包（npm 已经先手动发过）**：直接 `git tag vX.Y.Z && git push origin vX.Y.Z` 就行。`npm-release.yml` 在 `Verify version to publish` 里查一遍 `npm view keel-agent@<版本>`，已在库就把构建/打包/发布三步整体跳过（`skip_publish=true`），不会因为「版本已存在」把 tag 这一轮跑红；半途失败的发布重跑同理。桌面包那 4 条工作流照常跑。
+
 ### 6.1 npm 的 2FA 与「暂存发布」（别去找六位验证码）
 
 - **六位验证码只在账号绑了验证器 App（TOTP）时才有。** 绑的是**安全密钥 / Passkey** 的账号**没有码**——npm 也不发邮件码；
