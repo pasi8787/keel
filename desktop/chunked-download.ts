@@ -80,9 +80,15 @@ async function computeFileHash(
 	});
 }
 
-function isAbortError(error: unknown, userSignal?: AbortSignal): boolean {
-	if (userSignal?.aborted) return true;
-	return error instanceof Error && error.name === "AbortError" && !/stall/i.test(error.message);
+/**
+ * 用户主动取消只认外部 signal。
+ *
+ * 不能用 `error.name === "AbortError"` 判断：看门狗 abort 时 pipeline 抛的也是 AbortError
+ * （message 常常是 "The operation was aborted"，不带 stall 字样），照旧判定会把「卡死重试」
+ * 当成「用户取消」直接放弃——看门狗形同虚设，且结果取决于流错误与 AbortError 谁先冒出来。
+ */
+function isUserAbort(userSignal: AbortSignal | undefined): boolean {
+	return userSignal?.aborted === true;
 }
 
 function isNonRetryableHttpError(error: unknown): boolean {
@@ -299,12 +305,10 @@ export async function downloadFileResilient(options: ResilientDownloadOptions): 
 						attemptGuard?.dispose();
 						attemptGuard = undefined;
 						resToConsume = undefined;
-						if (
-							isAbortError(error, signal) ||
-							(!stalled && isNonRetryableHttpError(error)) ||
-							attempt >= maxRetriesPerChunk
-						) {
-							throw stalled ? new Error(`chunk download stalled after ${stallTimeoutMs}ms`) : error;
+						if (isUserAbort(signal) || (!stalled && isNonRetryableHttpError(error)) || attempt >= maxRetriesPerChunk) {
+							throw stalled && !isUserAbort(signal)
+								? new Error(`chunk download stalled after ${stallTimeoutMs}ms`)
+								: error;
 						}
 						await sleepWithAbort(200 * (attempt + 1), signal);
 					}
@@ -395,13 +399,9 @@ export async function downloadFileResilient(options: ResilientDownloadOptions): 
 			currentAttempt?.dispose();
 			currentAttempt = null;
 			currentRes = null;
-			if (
-				isAbortError(error, signal) ||
-				(!stalled && isNonRetryableHttpError(error)) ||
-				attempt >= maxRetriesPerChunk
-			) {
+			if (isUserAbort(signal) || (!stalled && isNonRetryableHttpError(error)) || attempt >= maxRetriesPerChunk) {
 				rmSync(destPath, { force: true });
-				throw stalled ? new Error(`download stalled after ${stallTimeoutMs}ms`) : error;
+				throw stalled && !isUserAbort(signal) ? new Error(`download stalled after ${stallTimeoutMs}ms`) : error;
 			}
 			await sleepWithAbort(200 * (attempt + 1), signal);
 		}
@@ -420,7 +420,7 @@ async function downloadWithFallbackRetries(options: ResilientDownloadOptions): P
 			return await downloadFileResilient({ ...options, maxRetriesPerChunk: Math.max(1, retries - attempt) });
 		} catch (err) {
 			lastError = err;
-			if (isAbortError(err, options.signal) || isNonRetryableHttpError(err)) throw err;
+			if (isUserAbort(options.signal) || isNonRetryableHttpError(err)) throw err;
 		}
 	}
 	throw lastError;

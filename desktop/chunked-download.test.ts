@@ -146,4 +146,65 @@ describe("downloadFileResilient", () => {
 		expect(result.digest).toBe(expectedSha256);
 		expect(readFileSync(destPath).equals(payload)).toBe(true);
 	});
+
+	it("retries when the watchdog aborts a fully silent stream (pipeline surfaces AbortError)", async () => {
+		const payload = Buffer.from("resumed-after-silent-stream-abort");
+		const expectedSha256 = createHash("sha256").update(payload).digest("hex");
+		let attempts = 0;
+
+		const fetchImpl = (async () => {
+			attempts += 1;
+			if (attempts === 1) {
+				// 既不吐字节也不响应 signal 的流：唯一会让它结束的就是看门狗 abort，
+				// 而 Node 的 pipeline 此时抛的是 AbortError（message 不含 stall 字样）。
+				return new Response(new ReadableStream<Uint8Array>({ start() {} }), {
+					status: 200,
+					headers: { "content-length": String(payload.length) },
+				});
+			}
+			return new Response(payload, {
+				status: 200,
+				headers: { "content-length": String(payload.length) },
+			});
+		}) as typeof fetch;
+
+		const dir = makeTempDir();
+		const destPath = join(dir, "silent.bin");
+		const result = await downloadFileResilient({
+			url: "https://example.com/silent.bin",
+			destPath,
+			hashAlgorithm: "sha256",
+			hashEncoding: "hex",
+			stallTimeoutMs: 60,
+			maxRetriesPerChunk: 1,
+			fetchImpl,
+		});
+
+		expect(attempts).toBe(2);
+		expect(result.size).toBe(payload.length);
+		expect(result.digest).toBe(expectedSha256);
+		expect(readFileSync(destPath).equals(payload)).toBe(true);
+	});
+
+	it("still surfaces a user abort as an abort instead of a stall", async () => {
+		const controller = new AbortController();
+		const fetchImpl = (async () => {
+			setTimeout(() => controller.abort(), 5);
+			return new Response(new ReadableStream<Uint8Array>({ start() {} }), {
+				status: 200,
+				headers: { "content-length": "1024" },
+			});
+		}) as typeof fetch;
+
+		const dir = makeTempDir();
+		await expect(
+			downloadFileResilient({
+				url: "https://example.com/user-abort.bin",
+				destPath: join(dir, "user-abort.bin"),
+				stallTimeoutMs: 5_000,
+				signal: controller.signal,
+				fetchImpl,
+			}),
+		).rejects.not.toThrow(/stalled/);
+	});
 });
