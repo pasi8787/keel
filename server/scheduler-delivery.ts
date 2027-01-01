@@ -4,6 +4,11 @@ import type { SchedulerExecutorResult, SchedulerTask } from "./scheduler-tasks.j
 import { describeMaterials, normalizeMaterials, planMaterialDelivery, stageMaterials } from "./material.js";
 
 const DEFAULT_WAKE_ACCEPT_TIMEOUT_MS = 15 * 60_000;
+/**
+ * 取消之后还给「已发出的唤醒」这么点时间给出明确回执（确实没投出去 / 其实已受理）。
+ * 等不到就按「结果未知」收口——宁可保守，也不把不确定说成确定（#1295）。
+ */
+const CANCEL_SETTLE_GRACE_MS = 250;
 
 export interface SchedulerDeliveryOptions {
 	signal?: AbortSignal;
@@ -17,6 +22,9 @@ export interface SchedulerWakeReceipt {
 	sessionFile?: string;
 
 	resumed?: boolean;
+
+	/** 取消先于投递：唤醒已撤回、一次都没投出去（#1295）。 */
+	cancelled?: boolean;
 	error?: string;
 }
 
@@ -27,6 +35,9 @@ export interface SchedulerDeliveryHost {
 		cwd: string;
 		text: string;
 		taskId: string;
+
+		/** 撤回这次还没投出去的唤醒（预算到点 / 受理等待超时 / 停机）。 */
+		signal?: AbortSignal;
 	}): Promise<SchedulerWakeReceipt>;
 
 	headless(
@@ -46,50 +57,128 @@ export function hasConversationAddress(task: Pick<SchedulerTask, "conversationId
 
 type WakeOutcome = { stopped: false; receipt: SchedulerWakeReceipt } | { stopped: true; error: string };
 
+/**
+ * 等「受理回执」，但两件事都要当场了结（#1295）：
+ *
+ * 1. 预算到点 / 受理等待超时 / 停机时，**撤回那次还没投出去的唤醒**（`cancel()` 让
+ *    `deliverNoteWhenIdle` 的等待空闲当场释放）。原会话不受影响，也不转后台执行。
+ *    旧实现只结束外层等待，已经排进空闲队列的唤醒等会话空闲后照投——报的是失败，
+ *    用户重试或下一周期再触发就会跑两遍。
+ * 2. 回执落在取消之后的一小段宽限里就照它的实情收口：确实没投出去说「未投递」，
+ *    其实已受理就直接当成功。等不到回执才退回「本轮结果未知」（不自动重投）。
+ */
 function waitForWake(
 	pending: Promise<SchedulerWakeReceipt>,
 	opts: SchedulerDeliveryOptions,
 	lang: () => string,
+	signal: AbortSignal | undefined,
+	cancel: () => void,
 ): Promise<WakeOutcome> {
 	const timeoutMs = Math.max(1, Math.floor(opts.wakeAcceptTimeoutMs ?? DEFAULT_WAKE_ACCEPT_TIMEOUT_MS));
-	const signal = opts.signal;
-	const stoppedError = (whyZh: string, whyEn: string): string =>
+	const unknownOutcome = (whyZh: string, whyEn: string): string =>
 		pick(
 			lang(),
 			`投递等待${whyZh}：本轮结果未知（不转后台执行，避免同一轮跑两遍）`,
 			`Delivery wait ${whyEn}: outcome unknown (not falling back to headless, so the same run cannot happen twice)`,
 		);
-	const aborted = () => stoppedError("已中止（预算到点 / 停机）", "aborted (budget reached / server stopping)");
-	if (signal?.aborted) return Promise.resolve({ stopped: true, error: aborted() });
+	const cancelledOutcome = (whyZh: string, whyEn: string): string =>
+		pick(
+			lang(),
+			`唤醒${whyZh}：本次未投递（原会话不受影响，下一次触发照常）`,
+			`Wake ${whyEn}: nothing was delivered (the conversation was left alone; the next trigger runs as usual)`,
+		);
+	const abortedReason = (): [string, string] => [
+		"已中止（预算到点 / 停机）",
+		"aborted (budget reached / server stopping)",
+	];
+	const timeoutReason = (): [string, string] => [
+		`超时（${Math.round(timeoutMs / 1000)}s 内没有受理）`,
+		`timed out (not accepted within ${Math.round(timeoutMs / 1000)}s)`,
+	];
+
 	return new Promise<WakeOutcome>((resolveOutcome) => {
 		let done = false;
 		let timer: ReturnType<typeof setTimeout> | null = null;
+		let graceTimer: ReturnType<typeof setTimeout> | null = null;
+		let stopReason: [string, string] | null = null;
+		let pendingSettled = false;
+		let pendingReceipt: SchedulerWakeReceipt | null = null;
+
 		const finish = (outcome: WakeOutcome): void => {
 			if (done) return;
 			done = true;
 			if (timer) clearTimeout(timer);
+			if (graceTimer) clearTimeout(graceTimer);
 			signal?.removeEventListener("abort", onAbort);
 			resolveOutcome(outcome);
 		};
-		const onAbort = (): void => finish({ stopped: true, error: aborted() });
-		signal?.addEventListener("abort", onAbort, { once: true });
-		timer = setTimeout(
-			() =>
+
+		/**
+		 * 用「回执 + 当时有没有被取消」收口。
+		 *
+		 * - 已受理（哪怕中途收到过取消）：如实报成功，绝不重投。
+		 * - 取消了且已经拿到回执（不是 ok）：这次没投出去是确定的 → 报「本次未投递」。
+		 * - 取消了但宽限内没等到回执：不知道它到底进没进去 → 保留「本轮结果未知」。
+		 * - 没人取消：把失败回执原样交回上层（上层按「原对话不可用」处理，可转任务对话）。
+		 */
+		const settle = (): void => {
+			const receipt = pendingReceipt;
+			if (receipt && !receipt.cancelled && receipt.ok) {
+				finish({ stopped: false, receipt });
+				return;
+			}
+			const reason = stopReason;
+			if (reason) {
+				const [whyZh, whyEn] = reason;
 				finish({
 					stopped: true,
-					error: stoppedError(
-						`超时（${Math.round(timeoutMs / 1000)}s 内没有受理）`,
-						`timed out (not accepted within ${Math.round(timeoutMs / 1000)}s)`,
-					),
-				}),
-			timeoutMs,
-		);
+					error: receipt ? cancelledOutcome(whyZh, whyEn) : unknownOutcome(whyZh, whyEn),
+				});
+				return;
+			}
+			if (receipt?.cancelled) {
+				finish({ stopped: true, error: cancelledOutcome("已取消", "cancelled") });
+				return;
+			}
+			finish({ stopped: false, receipt: receipt ?? { ok: false } });
+		};
 
-		timer.unref?.();
+		const onAbort = (): void => {
+			const [whyZh, whyEn] = abortedReason();
+			stopWaiting(whyZh, whyEn);
+		};
+
+		function stopWaiting(whyZh: string, whyEn: string): void {
+			if (done || stopReason) return;
+			stopReason = [whyZh, whyEn];
+			cancel();
+			if (pendingSettled) {
+				settle();
+				return;
+			}
+			graceTimer = setTimeout(settle, CANCEL_SETTLE_GRACE_MS);
+			graceTimer.unref?.();
+		}
+
+		if (signal?.aborted) onAbort();
+		else signal?.addEventListener("abort", onAbort, { once: true });
+
+		if (!stopReason) {
+			timer = setTimeout(() => {
+				const [whyZh, whyEn] = timeoutReason();
+				stopWaiting(whyZh, whyEn);
+			}, timeoutMs);
+			timer.unref?.();
+		}
+
+		const onPending = (receipt: SchedulerWakeReceipt): void => {
+			pendingSettled = true;
+			pendingReceipt = receipt;
+			settle();
+		};
 		pending.then(
-			(receipt) => finish({ stopped: false, receipt }),
-			(err: unknown) =>
-				finish({ stopped: false, receipt: { ok: false, error: String((err as Error)?.message ?? err) } }),
+			(receipt) => onPending(receipt),
+			(err: unknown) => onPending({ ok: false, error: String((err as Error)?.message ?? err) }),
 		);
 	});
 }
@@ -198,6 +287,11 @@ export async function deliverScheduledRun(
 	}
 
 	const text = pick(lang(), `[定时任务 ${name}] ${prompt}`, `[Scheduled task ${name}] ${prompt}`);
+	// 这次唤醒自己的取消开关：外层停下来了（预算到点 / 停机）就撤回还没投出去的那一次（#1295）。
+	const wakeAbort = new AbortController();
+	const linkOuterAbort = (): void => wakeAbort.abort();
+	if (opts.signal?.aborted) linkOuterAbort();
+	else opts.signal?.addEventListener("abort", linkOuterAbort, { once: true });
 	let wakeOutcome: WakeOutcome;
 	try {
 		wakeOutcome = await waitForWake(
@@ -207,12 +301,17 @@ export async function deliverScheduledRun(
 				cwd: String(task.cwd ?? ""),
 				text,
 				taskId: task.id,
+				signal: wakeAbort.signal,
 			}),
 			opts,
 			lang,
+			wakeAbort.signal,
+			() => wakeAbort.abort(),
 		);
 	} catch (err) {
 		wakeOutcome = { stopped: false, receipt: { ok: false, error: String((err as Error)?.message ?? err) } };
+	} finally {
+		opts.signal?.removeEventListener("abort", linkOuterAbort);
 	}
 	if (wakeOutcome.stopped) {
 		return { ok: false, error: wakeOutcome.error };

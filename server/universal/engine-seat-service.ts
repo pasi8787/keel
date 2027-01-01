@@ -365,10 +365,16 @@ export abstract class EngineSeatService implements EngineService {
 	async wakeConversation(
 		conversationId: string,
 		text: string,
-		opts?: { sessionFile?: string; cwd?: string; taskId?: string; lang?: string },
-	): Promise<{ ok: boolean; conversationId?: string; error?: string } | undefined> {
+		opts?: { sessionFile?: string; cwd?: string; taskId?: string; lang?: string; signal?: AbortSignal },
+	): Promise<{ ok: boolean; conversationId?: string; cancelled?: boolean; error?: string } | undefined> {
 		const L = opts?.lang ?? "zh";
 		if (!text.trim()) return { ok: false, error: pick(L, "触发指令为空", "Prompt is empty") };
+		if (opts?.signal?.aborted)
+			return {
+				ok: false,
+				cancelled: true,
+				error: pick(L, "唤醒已取消：本次未投递", "Wake cancelled: nothing was delivered"),
+			};
 		if (this.quiesced)
 			return {
 				ok: false,

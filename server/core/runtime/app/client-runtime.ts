@@ -37,7 +37,7 @@ import { HistoryRoots } from "./history-roots.js";
 import { normalizePathKey } from "../projects-schema.js";
 import { projectConversationView } from "./conversation-view.js";
 import { deliverStructuredNote, type NoteDeliveryReceipt, type NoteStructured } from "./note-delivery.js";
-import { deliverNoteWhenIdle } from "./note-when-idle.js";
+import { deliverNoteWhenIdle, type NoteWhenIdleOptions } from "./note-when-idle.js";
 import { TurnSubmission } from "./turn-submission.js";
 import {
 	startPiResidentSweep,
@@ -599,9 +599,16 @@ export class ClientRuntime {
 	 * 旧实现让唤醒方 `Promise.race` 一个**等整轮**的 `noteConversation` 1.5s：这一轮若在 1.5s 内失败
 	 * （模型 401 / 引擎秒退 / SDK 拒收），唤醒方拿到的是「投递失败」，上层据此**再跑一遍**——
 	 * 同一轮跑两遍（副作用翻倍），自有对话的任务还会被顺手改绑到新建的那条。
+	 *
+	 * `options.signal`：#1295 —— 上层放弃这次唤醒（预算到点 / 受理等待超时 / 停机）时，
+	 * 还排在空闲队列里的那一次必须跟着撤回，不能等会话空下来又投一遍。
 	 */
-	async deliverNoteWhenIdle(conversationId: string, text: string): Promise<NoteDeliveryReceipt> {
-		return deliverNoteWhenIdle(this, conversationId, text);
+	async deliverNoteWhenIdle(
+		conversationId: string,
+		text: string,
+		options: NoteWhenIdleOptions = {},
+	): Promise<NoteDeliveryReceipt> {
+		return deliverNoteWhenIdle(this, conversationId, text, options);
 	}
 	async deliverNote(conversationId: string, text: string): Promise<NoteDeliveryReceipt> {
 		if (this.disposed) return { ok: false, state: "missed", error: "core: client runtime is disposed" };

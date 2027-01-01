@@ -12,7 +12,7 @@ export interface SchedulerWakeEngine {
 	wakeConversation?: (
 		id: string,
 		text: string,
-		opts?: { sessionFile?: string; cwd?: string; taskId?: string; lang?: string },
+		opts?: { sessionFile?: string; cwd?: string; taskId?: string; lang?: string; signal?: AbortSignal },
 	) => Promise<SchedulerWakeReceipt | undefined>;
 
 	chatFromScheduler?: (
@@ -117,6 +117,7 @@ export function createSchedulerExecutor(deps: SchedulerExecutorDeps): SchedulerE
 						cwd: o.cwd,
 						taskId: o.taskId,
 						lang: lang(),
+						...(o.signal ? { signal: o.signal } : {}),
 					};
 					let triedHolder = false;
 					if (holderSvc?.wakeConversation) {

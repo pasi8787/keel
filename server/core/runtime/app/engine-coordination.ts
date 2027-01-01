@@ -367,6 +367,8 @@ export interface WakeReceipt {
 	conversationId?: string;
 	sessionFile?: string;
 	resumed?: boolean;
+	/** 取消先于投递：这次唤醒被撤回、一次都没投出去（#1295）。 */
+	cancelled?: boolean;
 	error?: string;
 }
 
@@ -408,14 +410,17 @@ export async function wakeConversation(
 	},
 	conversationId: string,
 	text: string,
-	opts: { sessionFile?: string; cwd?: string; taskId?: string } = {},
+	opts: { sessionFile?: string; cwd?: string; taskId?: string; signal?: AbortSignal } = {},
 ): Promise<WakeReceipt> {
 	if (!text.trim()) return { ok: false, error: "触发指令为空" };
 	if (deps.isQuiesced()) return { ok: false, error: "服务器正忙（quiesced），请稍后重试" };
 	const settle = async (runtime: ClientRuntime, conv: Conversation, resumed: boolean): Promise<WakeReceipt> => {
 		const receipt = await (typeof runtime.deliverNoteWhenIdle === "function"
-			? runtime.deliverNoteWhenIdle(conv.id, text)
+			? opts.signal
+				? runtime.deliverNoteWhenIdle(conv.id, text, { signal: opts.signal })
+				: runtime.deliverNoteWhenIdle(conv.id, text)
 			: runtime.deliverNote(conv.id, text));
+		if (receipt.cancelled) return { ok: false, cancelled: true, error: receipt.error ?? "投递已取消：本次未投递" };
 		if (!receipt.ok) return { ok: false, error: receipt.error ?? "投递被拒绝" };
 		return {
 			ok: true,
