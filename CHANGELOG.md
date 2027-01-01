@@ -10,6 +10,10 @@
 
 ## [Unreleased]
 
+### Added
+
+- **模型配置预设**：新增 QuickSilver Pro 快捷预设（OpenAI 兼容网关 `https://api.quicksilverpro.io/v1`），归入「聚合」组，选完即填好地址与鉴权头（#1294）。
+
 ## [0.139.12] - 2026-12-31
 
 ### Added
