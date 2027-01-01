@@ -21,6 +21,8 @@ import type { TtsClient, TtsEngine } from "../tts-service.js";
 import type { ServerLang } from "../i18n.js";
 import type { ApplyResult, MarkerContext, MarkerOverlay, ParsedToken } from "../markers/index.js";
 import type { PluginToolEvent } from "./loaded-plugin.js";
+import type { PluginHostFs } from "./host-fs-contract.js";
+export type { PluginHostFs } from "./host-fs-contract.js";
 export interface PluginChatResult {
 	sessionId?: string;
 	conversationId: string;
@@ -92,7 +94,7 @@ export interface PluginHost {
 	): Promise<{ ok: boolean; conversationId?: string; error?: string }>;
 	llm: {
 		readonly supportsImages: true;
-		complete(req: import("../plugin-llm.js").PluginLlmRequest): Promise<{
+		complete(req: PluginLlmRequest): Promise<{
 			ok: boolean;
 			text?: string;
 			model?: string;
@@ -232,29 +234,7 @@ export interface PluginHost {
 		handler: (req: Request, res: Response) => void,
 	): () => void;
 	registerProxy(prefix: string, target: number | { port: number; host?: string }): () => void;
-	fs: {
-		list(relDir?: string): Promise<{ name: string; type: "file" | "dir" }[]>;
-		read(relPath: string): Promise<Buffer>;
-		readText(relPath: string, maxBytes?: number): Promise<string>;
-		write(relPath: string, data: string | Uint8Array): Promise<void>;
-		remove(relPath: string): Promise<void>;
-		stat(relPath: string): Promise<{ name: string; type: "file" | "dir"; size: number; mtime: number }>;
-		mkdir(relDir: string): Promise<void>;
-		append(relPath: string, data: string | Uint8Array): Promise<void>;
-		glob(pattern: string, relDir?: string): Promise<string[]>;
-		requestAccess(dir: string, reason?: string): Promise<boolean>;
-		authorizedDirs(): string[];
-		listPath(absDir: string): Promise<{ name: string; type: "file" | "dir" }[]>;
-		readPath(absPath: string): Promise<Buffer>;
-		readTextPath(absPath: string, maxBytes?: number): Promise<string>;
-		writePath(absPath: string, data: string | Uint8Array): Promise<void>;
-		removePath(absPath: string): Promise<void>;
-		statPath(absPath: string): Promise<{ name: string; type: "file" | "dir"; size: number; mtime: number }>;
-		mkdirPath(absDir: string): Promise<void>;
-		appendPath(absPath: string, data: string | Uint8Array): Promise<void>;
-		globPath(absDir: string, pattern: string): Promise<string[]>;
-		watch(relPath: string, handler: (ev: { type: string; path: string }) => void): () => void;
-	};
+	fs: PluginHostFs;
 	project: {
 		create(spec: ProjectCreateSpec): Promise<ProjectCreateResult>;
 	};

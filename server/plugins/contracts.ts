@@ -9,7 +9,7 @@ export type { ConversationDeliveryPayload, ConversationDeliverySpec } from "../c
 export type { PluginRunEvent } from "../core/runtime/contracts/plugin.js";
 export type { GateRecord, LoadedPlugin, PluginBgTask, PluginToolEvent, Sender } from "./loaded-plugin.js";
 export type { PluginChatResult, PluginCommandDef, PluginNewChatResult } from "./host-contract.js";
-export type { PluginConversationListItem, PluginHost, PluginMarkerDef } from "./host-contract.js";
+export type { PluginConversationListItem, PluginHost, PluginHostFs, PluginMarkerDef } from "./host-contract.js";
 
 export function copySnapshotForPlugins(snap: PluginConversationSnapshot): PluginConversationSnapshot {
 	return {

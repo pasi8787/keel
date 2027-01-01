@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { DEFAULT_APPROVAL_RULES } from "../../../shared/approval-default-rules.js";
 import { evaluateApprovalRules } from "./approval-rules.js";
-import { findDangerousBashSegments } from "../../../web/src/bash-danger.js";
+import { findDangerousBashSegments } from "../../../shared/bash-danger-segments.js";
 
 describe("approval-rules · Bash rm -rf 命中范围与前缀区分 (#1292)", () => {
 	it("复合命令 rm -rf /tmp/uxtest3 && echo done 只覆盖目标，不吞入后续命令", () => {
