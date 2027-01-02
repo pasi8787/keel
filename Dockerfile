@@ -1,6 +1,8 @@
 # syntax=docker/dockerfile:1
 
-FROM node:22-bookworm-slim AS build
+ARG NODE_IMAGE=node:26-bookworm-slim
+
+FROM ${NODE_IMAGE} AS build
 WORKDIR /app
 RUN apt-get update \
     && apt-get install -y --no-install-recommends python3 make g++ \
@@ -11,7 +13,7 @@ COPY . .
 RUN npm run build
 RUN mkdir -p /tmp/pkg && npm pack --pack-destination /tmp/pkg
 
-FROM node:22-bookworm-slim AS installer
+FROM ${NODE_IMAGE} AS installer
 WORKDIR /install
 RUN apt-get update \
     && apt-get install -y --no-install-recommends python3 make g++ \
@@ -19,7 +21,7 @@ RUN apt-get update \
 COPY --from=build /tmp/pkg/pi-web-ui-*.tgz /tmp/app.tgz
 RUN npm install -g /tmp/app.tgz && rm -f /tmp/app.tgz
 
-FROM node:22-bookworm-slim
+FROM ${NODE_IMAGE}
 WORKDIR /app
 ENV NODE_ENV=production
 COPY --from=installer /usr/local /usr/local
