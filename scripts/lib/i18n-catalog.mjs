@@ -52,6 +52,10 @@ export function validateMessages(reference, translated, label, { checkOrder = tr
 	}
 }
 
+/**
+ * @param {string} source
+ * @returns {{ zh: { order: string[]; map: Map<string, string> }; en: { order: string[]; map: Map<string, string> } }}
+ */
 export function parseLocaleMaps(source) {
 	const { parsers } = createRequire(import.meta.url)("prettier/plugins/typescript");
 	const tree = parsers.typescript.parse(source);
@@ -91,6 +95,15 @@ function git(repoRoot, args) {
 	return execFileSync("git", args, { cwd: repoRoot, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });
 }
 
+/**
+ * @param {{ repoRoot?: string; ref?: string; includeTranslations?: boolean }} [options]
+ * @returns {{
+ *   zh: { order: string[]; map: Map<string, string> };
+ *   en: { order: string[]; map: Map<string, string> };
+ *   modules: { name: string; locales: Record<string, Record<string, string>> }[];
+ *   translations: Map<string, Map<string, string>>;
+ * }}
+ */
 export function readCatalog({ repoRoot = root, ref, includeTranslations = true } = {}) {
 	const modulesPath = join(repoRoot, MESSAGES_DIR);
 	let files;
