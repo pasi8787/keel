@@ -225,6 +225,7 @@ function sanitizeTextMap(v: unknown): Record<string, string> {
 	return out;
 }
 
+// 预设导入/导出的排除项以本白名单为单源：未列出的键一律被忽略，不随预设分享。
 const PRESET_FIELD_KINDS = {
 	promptMode: "promptMode",
 	customSystemPrompt: "text",
