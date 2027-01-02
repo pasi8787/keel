@@ -31,6 +31,7 @@ export interface ChatInputProps {
 	composerLeading?: import("../../ui-slots").UiSlotEntry[];
 	composerActions?: import("../../ui-slots").UiSlotEntry[];
 	onUiAction?: (item: import("../../ui-slots").UiSlotEntry, value?: string) => void;
+	promptTemplateChip?: import("react").ReactNode | null;
 	streaming: boolean;
 	messages: UiMessage[];
 	slashCommands: SlashCommandInfo[];

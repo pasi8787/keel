@@ -28,7 +28,7 @@ pi 编码智能体（`@earendil-works/pi-coding-agent` SDK）的 Web 聊天界�
 | 输入框附件 token（原子替代 / 双向同步删除） | `web/src/composer-tokens.ts`★ |
 | 安静模式（只显示每轮最终回复 / 零痕迹） | `web/src/quiet-fold.ts`★ |
 | 随手问 / 选中文字解释 | `server/quick-ask.ts` |
-| 系统提示词组装 / 设置保存回执 | `server/prompt-composer.ts`★ |
+| 系统提示词组装 / 设置保存回执 | `server/prompt-composer.ts`★ · `web/src/prompt-template-active.ts`★ |
 | **mermaid 图表** | `web/src/mermaid-render.ts`★ |
 | **ACP 引擎层 / 适配器安装 / 原生子会话** | `server/universal/acp/`★ |
 | 工具开关 / 工具提示词 / 内置工具覆盖 | `server/core/runtime/domains/tools/`★（`gating.ts` / `loadout.ts` / `presets.ts`） |
